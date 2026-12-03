@@ -79,7 +79,7 @@ function autoArchive() {
 function autoSettle() {
   if (!canWrite()) return;
   const at = TODAY, add = [];
-  E.forEach(x => { if (x.aged && !x.refunded && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
+  E.forEach(x => { if (x.aged && !x.refunded && !x.ign && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
   qUpMany('Confirmacoes', add);
 }
 
@@ -99,18 +99,21 @@ function compute() {
     const st = norm(l.st);
     const refunded = !!l.cancel || (REFUND_RE.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
     const risk = !refunded && (l.clm || /reclamacao|mediacao|devolvemos|nao entregue/.test(st));
-    const cmv = refunded ? 0 : cost * l.units;
-    const taxv = refunded ? 0 : l.rev * tax / 100;
+    // venda sem produto no Controle de estoque (ex.: produto excluído) não entra em faturamento nem lucro
+    const ign = !p;
+    const cmv = refunded || ign ? 0 : r2(cost * l.units);
+    const taxv = refunded || ign ? 0 : r2(l.rev * tax / 100);
     const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf));
     let loss = 0;
-    if (refunded) loss = (S.cfg.lossShip ? l.shf : 0) + (l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0);
-    const profit = refunded ? -loss : l.tot - cmv - taxv;
+    // estorno: o frete retido e o Total negativo do ML costumam ser o mesmo dinheiro -> conta o maior, não a soma
+    if (refunded && !ign) loss = r2(Math.max(S.cfg.lossShip ? l.shf : 0, l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0));
+    const profit = ign ? 0 : refunded ? -loss : r2(l.tot - cmv - taxv);
     const rel = dadd(l.day, 30);
     const manual = !!S.ok[l.id] || !!S.recv[l.id];
     const aged = ddiff(anchor, l.day) >= 30;
-    const bucket = refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
+    const bucket = ign ? 'ign' : refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
     const left = Math.max(0, ddiff(rel, anchor));
-    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket,
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket, ign,
       noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
@@ -129,13 +132,15 @@ function range() {
 const inR = (x, r) => x.day >= r[0] && x.day <= r[1];
 function prevRange(r) { const n = ddiff(r[1], r[0]) + 1; return [dadd(r[0], -n), dadd(r[0], -1)]; }
 function agg(arr) {
-  const ok = arr.filter(x => !x.refunded);
+  const ign = arr.filter(x => x.ign); arr = arr.filter(x => !x.ign);
+  const ok = arr.filter(x => !x.refunded), neg = ok.filter(x => x.profit < 0), real = arr.filter(x => x.bucket === 'real');
   const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shf - x.shr), outros: sum(ok, x => x.outros),
     cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.tot),
     real: sum(arr.filter(x => x.bucket === 'real'), x => x.profit), prev: sum(arr.filter(x => x.bucket === 'prev'), x => x.profit),
     cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.tot), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.tot),
-    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
+    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, negN: neg.length, negV: -sum(neg, x => x.profit), ignN: ign.length, revReal: sum(real, x => x.rev), riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
   a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
+  a.prej = a.loss + a.negV; a.mReal = a.revReal > 0 ? a.real / a.revReal : null;
   a.ticket = safeDiv(a.rev, a.n); a.mc = a.cmv > 0 ? a.profit / a.cmv : null; a.mv = a.rev > 0 ? a.profit / a.rev : null;
   return a;
 }
