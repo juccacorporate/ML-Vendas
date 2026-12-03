@@ -235,8 +235,8 @@ td{border-bottom-color:transparent}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const RAW = null;
-const BUILD = "2026-12-03 14:12";
-const APPS_SCRIPT = "/**\n * Painel ML — banco de dados no Google Sheets (Apps Script, Web App).\n *\n * Como usar (o painel mostra estes passos na tela \"Planilha\"):\n *  1. Crie uma planilha nova no Google Sheets (ex.: \"Painel ML - Banco de dados\").\n *  2. Extensões > Apps Script. Apague o código que vier e cole ESTE arquivo inteiro.\n *  3. Troque o valor de TOKEN logo abaixo pela senha de conexão (o painel gera uma para você).\n *  4. Implantar > Nova implantação > tipo \"App da Web\" > Executar como: Eu > Quem pode acessar: Qualquer pessoa.\n *  5. Copie a URL que termina em /exec e cole no painel.\n *\n * Segurança: toda chamada precisa do TOKEN. Sem ele (ou com TOKEN não configurado) nada é lido nem gravado.\n * Proteção de dados: as gravações são por operação (inserir/atualizar/apagar linhas). Nunca existe um\n * \"regravar tudo\", então uma falha de rede ou um app desatualizado não apaga a planilha.\n */\nvar TOKEN = '__TOKEN__';\nvar VERSION = 1;\n\nvar TABLES = {\n  Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],\n  Produtos: ['id', 'key', 'name', 'cost', 'stock', 'min', 'every', 'lead', 'cover', 'listings', 'archived', 'updatedAt'],\n  Movimentos: ['id', 'pid', 'date', 'type', 'qty', 'cost', 'note', 'updatedAt'],\n  Confirmacoes: ['id', 'kind', 'at'],\n  Config: ['key', 'value', 'updatedAt'],\n  Importacoes: ['at', 'file', 'novas', 'atualizadas', 'linhas']\n};\nvar KEYS = { Vendas: 'id', Produtos: 'id', Movimentos: 'id', Confirmacoes: 'id', Config: 'key', Importacoes: 'at' };\nvar TEXT_COLS = { id: 1, day: 1, ts: 1, st: 1, sku: 1, lid: 1, title: 1, uf: 1, env: 1, key: 1, name: 1, listings: 1, date: 1, type: 1, note: 1, pid: 1, kind: 1, at: 1, file: 1, value: 1, lossReason: 1, updatedAt: 1 };\nvar MAX_OPS = 60;\n\nfunction doGet(e) {\n  return respond_(e && e.parameter ? e.parameter : {}, null);\n}\n\nfunction doPost(e) {\n  var body = {};\n  try {\n    body = JSON.parse(e.postData.contents);\n  } catch (err) {\n    return out_({ ok: false, code: 'json', error: 'Corpo da requisição não é um JSON válido.' });\n  }\n  return respond_(e.parameter || {}, body);\n}\n\nfunction out_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction respond_(query, body) {\n  try {\n    var p = body || query;\n    if (!TOKEN || TOKEN === '__TOKEN__') {\n      return out_({ ok: false, code: 'sem_token', error: 'O TOKEN ainda não foi configurado no script. Troque __TOKEN__ pelo token que o painel gerou e implante uma Nova versão.' });\n    }\n    if (String(p.token || '') !== TOKEN) {\n      return out_({ ok: false, code: 'token', error: 'Token inválido. Confira se o token do painel é o mesmo do script.' });\n    }\n    var action = String(p.action || (body ? 'write' : 'read'));\n    if (action === 'ping') return out_({ ok: true, version: VERSION, rev: getRev_(), tables: Object.keys(TABLES) });\n    if (action === 'rev') return out_({ ok: true, rev: getRev_() });\n    if (action === 'read') return out_(readAll_());\n    if (action === 'write') return out_(write_(p.ops));\n    if (action === 'selftest') return out_(selftest_());\n    return out_({ ok: false, code: 'acao', error: 'Ação desconhecida: ' + action });\n  } catch (err) {\n    return out_({ ok: false, code: 'erro', error: String(err && err.message ? err.message : err) });\n  }\n}\n\n/* ---------- planilha ---------- */\n\nfunction ss_() {\n  return SpreadsheetApp.getActiveSpreadsheet();\n}\n\nfunction sheet_(name) {\n  var ss = ss_();\n  var cols = TABLES[name];\n  var sh = ss.getSheetByName(name);\n  if (!sh) {\n    sh = ss.insertSheet(name);\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    sh.setFrozenRows(1);\n    sh.getRange(1, 1, 1, cols.length).setFontWeight('bold');\n  }\n  // Evolução: se faltarem colunas no cabeçalho, acrescenta à direita (nunca remove nem reordena).\n  var lastCol = Math.max(sh.getLastColumn(), 1);\n  var head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);\n  var missing = cols.filter(function (c) { return head.indexOf(c) === -1; });\n  if (head.join('') === '') {\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    head = cols.slice();\n  } else if (missing.length) {\n    sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]);\n    head = head.concat(missing);\n  }\n  // Colunas de texto (IDs de 16 dígitos, datas) não podem ser convertidas pelo Sheets.\n  for (var i = 0; i < head.length; i++) {\n    if (TEXT_COLS[head[i]]) {\n      var r = sh.getRange(2, i + 1, Math.max(sh.getMaxRows() - 1, 1), 1);\n      if (r.getNumberFormat() !== '@') r.setNumberFormat('@');\n    }\n  }\n  return { sh: sh, head: head };\n}\n\nfunction cell_(v) {\n  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');\n  return v;\n}\n\nfunction readTable_(name) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (last < 2) return [];\n  var vals = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var out = [];\n  for (var r = 0; r < vals.length; r++) {\n    if (String(vals[r][ki]) === '') continue;\n    var o = {};\n    for (var c = 0; c < s.head.length; c++) o[s.head[c]] = cell_(vals[r][c]);\n    out.push(o);\n  }\n  return out;\n}\n\nfunction readAll_() {\n  var tables = {};\n  Object.keys(TABLES).forEach(function (n) { tables[n] = readTable_(n); });\n  return { ok: true, version: VERSION, rev: getRev_(), serverTime: new Date().toISOString(), tables: tables };\n}\n\nfunction getRev_() {\n  var v = PropertiesService.getScriptProperties().getProperty('rev');\n  return v ? Number(v) : 0;\n}\n\nfunction bumpRev_() {\n  var props = PropertiesService.getScriptProperties();\n  var n = (Number(props.getProperty('rev')) || 0) + 1;\n  props.setProperty('rev', String(n));\n  return n;\n}\n\n/* ---------- gravação ---------- */\n\nfunction write_(ops) {\n  if (!Array.isArray(ops) || !ops.length) return { ok: false, code: 'ops', error: 'Nenhuma operação enviada.' };\n  if (ops.length > MAX_OPS) return { ok: false, code: 'ops', error: 'Operações demais em uma chamada (máx. ' + MAX_OPS + ').' };\n  for (var i = 0; i < ops.length; i++) {\n    var op = ops[i];\n    if (!op || !TABLES[op.t]) return { ok: false, code: 'tabela', error: 'Tabela desconhecida: ' + (op && op.t) };\n    if (['upsert', 'delete', 'replace', 'set'].indexOf(op.op) === -1) return { ok: false, code: 'op', error: 'Operação desconhecida: ' + op.op };\n  }\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(28000)) return { ok: false, code: 'ocupado', error: 'A planilha está ocupada com outra gravação. Tente de novo em instantes.' };\n  try {\n    var applied = 0;\n    var now = new Date().toISOString();\n    for (var k = 0; k < ops.length; k++) {\n      var o = ops[k];\n      if (o.op === 'upsert') applied += upsert_(o.t, o.rows || [], now);\n      else if (o.op === 'delete') applied += remove_(o.t, o.keys || []);\n      else if (o.op === 'replace') applied += replace_(o.t, o.rows || [], !!o.force, now);\n      else if (o.op === 'set') applied += setConfig_(o.kv || {}, now);\n    }\n    SpreadsheetApp.flush();\n    return { ok: true, applied: applied, rev: bumpRev_() };\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction toRow_(head, obj, base) {\n  var row = base ? base.slice() : new Array(head.length).fill('');\n  for (var c = 0; c < head.length; c++) {\n    if (Object.prototype.hasOwnProperty.call(obj, head[c])) {\n      var v = obj[head[c]];\n      row[c] = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : v);\n    }\n  }\n  return row;\n}\n\nfunction upsert_(name, rows, now) {\n  if (!rows.length) return 0;\n  var s = sheet_(name);\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var ui = s.head.indexOf('updatedAt');\n  var last = s.sh.getLastRow();\n  var data = last >= 2 ? s.sh.getRange(2, 1, last - 1, s.head.length).getValues() : [];\n  var index = {};\n  for (var r = 0; r < data.length; r++) index[String(data[r][ki])] = r;\n  var appended = [];\n  var dirty = false;\n  rows.forEach(function (obj) {\n    var k = String(obj[key] === undefined || obj[key] === null ? '' : obj[key]);\n    if (!k) return;\n    if (Object.prototype.hasOwnProperty.call(index, k)) {\n      var row = toRow_(s.head, obj, data[index[k]]);\n      if (ui >= 0) row[ui] = now;\n      data[index[k]] = row;\n      dirty = true;\n    } else {\n      var nr = toRow_(s.head, obj, null);\n      if (ui >= 0) nr[ui] = now;\n      index[k] = data.length + appended.length;\n      appended.push(nr);\n    }\n  });\n  if (dirty && data.length) s.sh.getRange(2, 1, data.length, s.head.length).setValues(data);\n  if (appended.length) {\n    var start = Math.max(s.sh.getLastRow(), 1) + 1;\n    s.sh.getRange(start, 1, appended.length, s.head.length).setValues(appended);\n  }\n  return rows.length;\n}\n\nfunction remove_(name, keys) {\n  if (!keys.length) return 0;\n  var s = sheet_(name);\n  var ki = s.head.indexOf(KEYS[name]);\n  var last = s.sh.getLastRow();\n  if (last < 2) return 0;\n  var data = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var drop = {};\n  keys.forEach(function (k) { drop[String(k)] = 1; });\n  var keep = data.filter(function (row) { return !drop[String(row[ki])]; });\n  var removed = data.length - keep.length;\n  if (removed > 0) {\n    s.sh.getRange(2, 1, data.length, s.head.length).clearContent();\n    if (keep.length) s.sh.getRange(2, 1, keep.length, s.head.length).setValues(keep);\n  }\n  return removed;\n}\n\nfunction replace_(name, rows, force, now) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (!rows.length && last >= 2 && !force) {\n    throw new Error('Recusado: substituir \"' + name + '\" por uma lista vazia apagaria os dados. Use force para confirmar.');\n  }\n  if (last >= 2) s.sh.getRange(2, 1, last - 1, s.head.length).clearContent();\n  if (!rows.length) return 0;\n  var ui = s.head.indexOf('updatedAt');\n  var out = rows.map(function (o) { var r = toRow_(s.head, o, null); if (ui >= 0) r[ui] = now; return r; });\n  s.sh.getRange(2, 1, out.length, s.head.length).setValues(out);\n  return out.length;\n}\n\nfunction setConfig_(kv, now) {\n  var rows = Object.keys(kv).map(function (k) { return { key: k, value: typeof kv[k] === 'object' ? JSON.stringify(kv[k]) : String(kv[k]) }; });\n  return upsert_('Config', rows, now);\n}\n\n/* ---------- autoteste (botão \"Testar conexão\" do painel) ---------- */\n\nfunction selftest_() {\n  var id = '_selftest';\n  var w1 = write_([{ t: 'Config', op: 'set', kv: { _selftest: 'ok-' + Date.now() } }]);\n  if (!w1.ok) return w1;\n  var found = readTable_('Config').filter(function (r) { return r.key === id; });\n  var w2 = write_([{ t: 'Config', op: 'delete', keys: [id] }]);\n  return { ok: !!found.length && w2.ok, wrote: w1.ok, read: found.length === 1, deleted: w2.ok, rev: getRev_() };\n}\n";
+const BUILD = "2026-12-03 14:25";
+const APPS_SCRIPT = "/**\n * Painel ML — banco de dados no Google Sheets (Apps Script, Web App).\n *\n * Como usar (o painel mostra estes passos na tela \"Planilha\"):\n *  1. Crie uma planilha nova no Google Sheets (ex.: \"Painel ML - Banco de dados\").\n *  2. Extensões > Apps Script. Apague o código que vier e cole ESTE arquivo inteiro.\n *  3. Troque o valor de TOKEN logo abaixo pela senha de conexão (o painel gera uma para você).\n *  4. Implantar > Nova implantação > tipo \"App da Web\" > Executar como: Eu > Quem pode acessar: Qualquer pessoa.\n *  5. Copie a URL que termina em /exec e cole no painel.\n *\n * Segurança: toda chamada precisa do TOKEN. Sem ele (ou com TOKEN não configurado) nada é lido nem gravado.\n * Proteção de dados: as gravações são por operação (inserir/atualizar/apagar linhas). Nunca existe um\n * \"regravar tudo\", então uma falha de rede ou um app desatualizado não apaga a planilha.\n * Trava de conflito (versão 2): cada linha enviada traz _base = o updatedAt que o painel leu. Se a linha da\n * planilha mudou depois disso (outro navegador gravou), a gravação daquela linha é recusada e o painel relê a\n * planilha. No cadastro de Produtos a trava é obrigatória: um painel antigo, que não manda _base, nunca\n * sobrescreve um produto que já existe.\n */\nvar TOKEN = '__TOKEN__';\nvar VERSION = 2;\nvar STRICT = { Produtos: 1, Movimentos: 1 }; // tabelas em que atualizar sem _base é recusado\n\nvar TABLES = {\n  Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],\n  Produtos: ['id', 'key', 'name', 'cost', 'stock', 'min', 'every', 'lead', 'cover', 'listings', 'archived', 'updatedAt'],\n  Movimentos: ['id', 'pid', 'date', 'type', 'qty', 'cost', 'note', 'updatedAt'],\n  Confirmacoes: ['id', 'kind', 'at'],\n  Config: ['key', 'value', 'updatedAt'],\n  Importacoes: ['at', 'file', 'novas', 'atualizadas', 'linhas']\n};\nvar KEYS = { Vendas: 'id', Produtos: 'id', Movimentos: 'id', Confirmacoes: 'id', Config: 'key', Importacoes: 'at' };\nvar TEXT_COLS = { id: 1, day: 1, ts: 1, st: 1, sku: 1, lid: 1, title: 1, uf: 1, env: 1, key: 1, name: 1, listings: 1, date: 1, type: 1, note: 1, pid: 1, kind: 1, at: 1, file: 1, value: 1, lossReason: 1, updatedAt: 1 };\nvar MAX_OPS = 60;\n\nfunction doGet(e) {\n  return respond_(e && e.parameter ? e.parameter : {}, null);\n}\n\nfunction doPost(e) {\n  var body = {};\n  try {\n    body = JSON.parse(e.postData.contents);\n  } catch (err) {\n    return out_({ ok: false, code: 'json', error: 'Corpo da requisição não é um JSON válido.' });\n  }\n  return respond_(e.parameter || {}, body);\n}\n\nfunction out_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction respond_(query, body) {\n  try {\n    var p = body || query;\n    if (!TOKEN || TOKEN === '__TOKEN__') {\n      return out_({ ok: false, code: 'sem_token', error: 'O TOKEN ainda não foi configurado no script. Troque __TOKEN__ pelo token que o painel gerou e implante uma Nova versão.' });\n    }\n    if (String(p.token || '') !== TOKEN) {\n      return out_({ ok: false, code: 'token', error: 'Token inválido. Confira se o token do painel é o mesmo do script.' });\n    }\n    var action = String(p.action || (body ? 'write' : 'read'));\n    if (action === 'ping') return out_({ ok: true, version: VERSION, rev: getRev_(), tables: Object.keys(TABLES) });\n    if (action === 'rev') return out_({ ok: true, rev: getRev_() });\n    if (action === 'read') return out_(readAll_());\n    if (action === 'write') return out_(write_(p.ops));\n    if (action === 'selftest') return out_(selftest_());\n    return out_({ ok: false, code: 'acao', error: 'Ação desconhecida: ' + action });\n  } catch (err) {\n    return out_({ ok: false, code: 'erro', error: String(err && err.message ? err.message : err) });\n  }\n}\n\n/* ---------- planilha ---------- */\n\nfunction ss_() {\n  return SpreadsheetApp.getActiveSpreadsheet();\n}\n\nfunction sheet_(name) {\n  var ss = ss_();\n  var cols = TABLES[name];\n  var sh = ss.getSheetByName(name);\n  if (!sh) {\n    sh = ss.insertSheet(name);\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    sh.setFrozenRows(1);\n    sh.getRange(1, 1, 1, cols.length).setFontWeight('bold');\n  }\n  // Evolução: se faltarem colunas no cabeçalho, acrescenta à direita (nunca remove nem reordena).\n  var lastCol = Math.max(sh.getLastColumn(), 1);\n  var head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);\n  var missing = cols.filter(function (c) { return head.indexOf(c) === -1; });\n  if (head.join('') === '') {\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    head = cols.slice();\n  } else if (missing.length) {\n    sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]);\n    head = head.concat(missing);\n  }\n  // Colunas de texto (IDs de 16 dígitos, datas) não podem ser convertidas pelo Sheets.\n  for (var i = 0; i < head.length; i++) {\n    if (TEXT_COLS[head[i]]) {\n      var r = sh.getRange(2, i + 1, Math.max(sh.getMaxRows() - 1, 1), 1);\n      if (r.getNumberFormat() !== '@') r.setNumberFormat('@');\n    }\n  }\n  return { sh: sh, head: head };\n}\n\nfunction cell_(v) {\n  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');\n  return v;\n}\n\nfunction readTable_(name) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (last < 2) return [];\n  var vals = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var out = [];\n  for (var r = 0; r < vals.length; r++) {\n    if (String(vals[r][ki]) === '') continue;\n    var o = {};\n    for (var c = 0; c < s.head.length; c++) o[s.head[c]] = cell_(vals[r][c]);\n    out.push(o);\n  }\n  return out;\n}\n\nfunction readAll_() {\n  var tables = {};\n  Object.keys(TABLES).forEach(function (n) { tables[n] = readTable_(n); });\n  return { ok: true, version: VERSION, rev: getRev_(), serverTime: new Date().toISOString(), tables: tables };\n}\n\nfunction getRev_() {\n  var v = PropertiesService.getScriptProperties().getProperty('rev');\n  return v ? Number(v) : 0;\n}\n\nfunction bumpRev_() {\n  var props = PropertiesService.getScriptProperties();\n  var n = (Number(props.getProperty('rev')) || 0) + 1;\n  props.setProperty('rev', String(n));\n  return n;\n}\n\n/* ---------- gravação ---------- */\n\nfunction write_(ops) {\n  if (!Array.isArray(ops) || !ops.length) return { ok: false, code: 'ops', error: 'Nenhuma operação enviada.' };\n  if (ops.length > MAX_OPS) return { ok: false, code: 'ops', error: 'Operações demais em uma chamada (máx. ' + MAX_OPS + ').' };\n  for (var i = 0; i < ops.length; i++) {\n    var op = ops[i];\n    if (!op || !TABLES[op.t]) return { ok: false, code: 'tabela', error: 'Tabela desconhecida: ' + (op && op.t) };\n    if (['upsert', 'delete', 'replace', 'set'].indexOf(op.op) === -1) return { ok: false, code: 'op', error: 'Operação desconhecida: ' + op.op };\n  }\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(28000)) return { ok: false, code: 'ocupado', error: 'A planilha está ocupada com outra gravação. Tente de novo em instantes.' };\n  try {\n    var applied = 0;\n    var now = new Date().toISOString();\n    var conflicts = [];\n    for (var k = 0; k < ops.length; k++) {\n      var o = ops[k];\n      if (o.op === 'upsert') applied += upsert_(o.t, o.rows || [], now, conflicts);\n      else if (o.op === 'delete') applied += remove_(o.t, o.keys || []);\n      else if (o.op === 'replace') applied += replace_(o.t, o.rows || [], !!o.force, now);\n      else if (o.op === 'set') applied += setConfig_(o.kv || {}, now, o.base, conflicts);\n    }\n    SpreadsheetApp.flush();\n    return { ok: true, applied: applied, rev: bumpRev_(), now: now, conflicts: conflicts };\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction toRow_(head, obj, base) {\n  var row = base ? base.slice() : new Array(head.length).fill('');\n  for (var c = 0; c < head.length; c++) {\n    if (Object.prototype.hasOwnProperty.call(obj, head[c])) {\n      var v = obj[head[c]];\n      row[c] = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : v);\n    }\n  }\n  return row;\n}\n\nfunction upsert_(name, rows, now, conflicts) {\n  if (!rows.length) return 0;\n  conflicts = conflicts || [];\n  var s = sheet_(name);\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var ui = s.head.indexOf('updatedAt');\n  var last = s.sh.getLastRow();\n  var data = last >= 2 ? s.sh.getRange(2, 1, last - 1, s.head.length).getValues() : [];\n  var index = {};\n  for (var r = 0; r < data.length; r++) index[String(data[r][ki])] = r;\n  var appended = [];\n  var dirty = false;\n  var done = 0;\n  rows.forEach(function (obj) {\n    var k = String(obj[key] === undefined || obj[key] === null ? '' : obj[key]);\n    if (!k) return;\n    var known = Object.prototype.hasOwnProperty.call(index, k);\n    if (known && index[k] >= data.length) { // a mesma chave repetida nesta chamada: atualiza a linha recém-incluída\n      var ai = index[k] - data.length;\n      appended[ai] = toRow_(s.head, obj, appended[ai]);\n      if (ui >= 0) appended[ai][ui] = now;\n      done++;\n      return;\n    }\n    var exists = known;\n    var hasBase = Object.prototype.hasOwnProperty.call(obj, '_base');\n    if (ui >= 0 && hasBase) {\n      var base = String(obj._base === null || obj._base === undefined ? '' : obj._base);\n      var cur = exists ? String(data[index[k]][ui] === null || data[index[k]][ui] === undefined ? '' : data[index[k]][ui]) : '';\n      // a linha mudou na planilha depois que o painel leu (ou foi apagada / criada por outro navegador)\n      if (exists ? cur !== base : base !== '') { conflicts.push({ t: name, key: k }); return; }\n    } else if (exists && STRICT[name]) { conflicts.push({ t: name, key: k }); return; }\n    done++;\n    if (exists) {\n      var row = toRow_(s.head, obj, data[index[k]]);\n      if (ui >= 0) row[ui] = now;\n      data[index[k]] = row;\n      dirty = true;\n    } else {\n      var nr = toRow_(s.head, obj, null);\n      if (ui >= 0) nr[ui] = now;\n      index[k] = data.length + appended.length;\n      appended.push(nr);\n    }\n  });\n  if (dirty && data.length) s.sh.getRange(2, 1, data.length, s.head.length).setValues(data);\n  if (appended.length) {\n    var start = Math.max(s.sh.getLastRow(), 1) + 1;\n    s.sh.getRange(start, 1, appended.length, s.head.length).setValues(appended);\n  }\n  return done;\n}\n\nfunction remove_(name, keys) {\n  if (!keys.length) return 0;\n  var s = sheet_(name);\n  var ki = s.head.indexOf(KEYS[name]);\n  var last = s.sh.getLastRow();\n  if (last < 2) return 0;\n  var data = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var drop = {};\n  keys.forEach(function (k) { drop[String(k)] = 1; });\n  var keep = data.filter(function (row) { return !drop[String(row[ki])]; });\n  var removed = data.length - keep.length;\n  if (removed > 0) {\n    s.sh.getRange(2, 1, data.length, s.head.length).clearContent();\n    if (keep.length) s.sh.getRange(2, 1, keep.length, s.head.length).setValues(keep);\n  }\n  return removed;\n}\n\nfunction replace_(name, rows, force, now) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (!rows.length && last >= 2 && !force) {\n    throw new Error('Recusado: substituir \"' + name + '\" por uma lista vazia apagaria os dados. Use force para confirmar.');\n  }\n  if (last >= 2) s.sh.getRange(2, 1, last - 1, s.head.length).clearContent();\n  if (!rows.length) return 0;\n  var ui = s.head.indexOf('updatedAt');\n  var out = rows.map(function (o) { var r = toRow_(s.head, o, null); if (ui >= 0) r[ui] = now; return r; });\n  s.sh.getRange(2, 1, out.length, s.head.length).setValues(out);\n  return out.length;\n}\n\nfunction setConfig_(kv, now, base, conflicts) {\n  var rows = Object.keys(kv).map(function (k) {\n    var r = { key: k, value: typeof kv[k] === 'object' ? JSON.stringify(kv[k]) : String(kv[k]) };\n    if (base && Object.prototype.hasOwnProperty.call(base, k)) r._base = base[k];\n    return r;\n  });\n  return upsert_('Config', rows, now, conflicts);\n}\n\n/* ---------- autoteste (botão \"Testar conexão\" do painel) ---------- */\n\nfunction selftest_() {\n  var id = '_selftest';\n  var w1 = write_([{ t: 'Config', op: 'set', kv: { _selftest: 'ok-' + Date.now() } }]);\n  if (!w1.ok) return w1;\n  var found = readTable_('Config').filter(function (r) { return r.key === id; });\n  var w2 = write_([{ t: 'Config', op: 'delete', keys: [id] }]);\n  return { ok: !!found.length && w2.ok, wrote: w1.ok, read: found.length === 1, deleted: w2.ok, rev: getRev_() };\n}\n";
 const SEED = null;
 
 /* ====================== utilidades ====================== */
@@ -376,16 +376,18 @@ function rowToLine(r) {
   const o = {};
   STRF.forEach(k => { o[k] = r[k] == null ? '' : String(r[k]); });
   NUMF.forEach(k => { const n = typeof r[k] === 'number' ? r[k] : parseFloat(String(r[k] == null ? '' : r[k]).replace(',', '.')); o[k] = isFinite(n) ? n : 0; });
+  o._u = String(r.updatedAt || ''); // versão da linha na planilha (trava de conflito)
   return o;
 }
 const lineToRow = l => { const o = {}; STRF.concat(NUMF).forEach(k => { o[k] = l[k] == null ? (NUMF.includes(k) ? 0 : '') : l[k]; }); return o; };
 const numv = (v, d = 0) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : d; };
 function rowToProduct(r) {
   return { id: String(r.id), key: String(r.key || ''), name: String(r.name || 'Produto'), cost: numv(r.cost), stock: numv(r.stock), min: numv(r.min, 5), every: numv(r.every),
-    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: Math.max(0, Math.min(3, Math.round(numv(r.archived)))) };
+    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: Math.max(0, Math.min(3, Math.round(numv(r.archived)))), _u: String(r.updatedAt || '') };
 }
 const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived || 0 });
-const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || '') });
+const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || ''), _u: String(r.updatedAt || '') });
+const moveToRow = m => ({ id: m.id, pid: m.pid, date: m.date, type: m.type, qty: m.qty, cost: m.cost, note: m.note || '' });
 function rowsToCfg(rows) {
   const c = defaultCfg();
   rows.forEach(({ key, value }) => {
@@ -398,7 +400,10 @@ function rowsToCfg(rows) {
 }
 const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0, flexCost: c.flexCost || 0 });
 
-/* ---------- cache local (abre o painel na hora, mesmo sem internet) ---------- */
+/* ---------- cache local: só na demonstração ----------
+   Na versão publicada, vendas/produtos/movimentos NUNCA ficam guardados no navegador: toda abertura lê a planilha,
+   então não existe "cópia antiga" para mostrar números errados ou sobrescrever o banco. Só as preferências de tela
+   (período, filtros) ficam em pml.ui. */
 // Na fila, vendas/produtos/movimentos são guardados só pela chave: a linha é refeita a partir do estado ao abrir
 // (senão o cache dobra de tamanho e estoura o limite do navegador em planilhas grandes).
 const REF_T = { Vendas: () => S.lines, Produtos: () => S.products, Movimentos: () => S.moves };
@@ -417,12 +422,14 @@ function cacheSave() {
   clearTimeout(cacheSave.t); cacheSave.t = null;
   if (cacheSave.off) return false;
   const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
+  if (!DEMO) return lsSet('pml.ui', ui);
   return lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, auto: S.auto, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
     rev: Cloud.rev, loaded: Cloud.loaded, queue: packQueue(Cloud.queue), cfgQ: Cloud.cfgQ });
 }
 // várias alterações seguidas (importação, baixa automática) gravam o cache uma vez só
 function cacheSaveSoon() { if (!cacheSave.t) cacheSave.t = setTimeout(cacheSave, 300); }
 function cacheLoad() {
+  if (!DEMO) { Object.assign(S.ui, lsGet('pml.ui', {})); try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } return false; }
   const c = lsGet(CACHE_KEY, null);
   if (!c || c.v !== 2) return false;
   S.lines = c.lines || []; S.products = c.products || []; S.moves = c.moves || []; S.ok = c.ok || {}; S.recv = c.recv || {}; S.auto = c.auto || {};
@@ -433,16 +440,27 @@ function cacheLoad() {
 }
 
 /* ---------- conexão com a planilha ---------- */
+// sessão da entrada por senha (assinada pelo servidor; token e URL da planilha ficam só na Vercel)
+const readSess = () => { const s = lsGet('pml.sess', null); return s && s.s && s.exp > Date.now() ? s.s : ''; };
 const Cloud = {
-  conn: lsGet('pml.conn', { url: '', token: '' }), status: DEMO ? 'demo' : 'off', loaded: false, rev: 0, err: '', lastOk: null,
-  queue: {}, cfgQ: {}, busy: false, timer: null, retry: 0, poller: null, loading: false
+  conn: lsGet('pml.conn', { url: '', token: '' }), sess: readSess(), status: DEMO ? 'demo' : 'off', loaded: false, rev: 0, err: '', lastOk: null,
+  queue: {}, cfgQ: {}, busy: false, timer: null, retry: 0, poller: null, loading: false, script: 0, conflicts: 0
 };
-const hasConn = () => !DEMO && !!Cloud.conn.token;
+const hasConn = () => !DEMO && (!!Cloud.sess || !!Cloud.conn.token);
+function dropSession() { Cloud.sess = ''; try { localStorage.removeItem('pml.sess'); } catch (e) { /* ignora */ } }
+async function apiLogin(pw) {
+  let res, j = null;
+  try { res = await fetch('/api/painel?action=login', { headers: { 'x-painel-senha': pw }, cache: 'no-store' }); } catch (e) { throw new Error('Sem conexão com o servidor do painel.'); }
+  try { j = await res.json(); } catch (e) { /* corpo não-JSON */ }
+  if (!j || !j.ok) throw new Error((j && j.error) || 'Falha ao entrar (HTTP ' + res.status + ').');
+  return j;
+}
+async function apiModo() { try { const j = await (await fetch('/api/painel?action=modo', { cache: 'no-store' })).json(); return !!(j && j.senha); } catch (e) { return null; } }
 const pendingCount = () => Object.keys(Cloud.queue).length + Object.keys(Cloud.cfgQ).length;
 
 async function api(action, body) {
-  const headers = { 'x-painel-token': Cloud.conn.token };
-  if (Cloud.conn.url) headers['x-painel-url'] = Cloud.conn.url;
+  const headers = Cloud.sess ? { 'x-painel-sessao': Cloud.sess } : { 'x-painel-token': Cloud.conn.token };
+  if (!Cloud.sess && Cloud.conn.url) headers['x-painel-url'] = Cloud.conn.url;
   let res;
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 58000);
   try {
@@ -452,7 +470,11 @@ async function api(action, body) {
   finally { clearTimeout(to); }
   let j = null; try { j = await res.json(); } catch (e) { /* corpo não-JSON */ }
   if (!j) throw new Error('Resposta inesperada do servidor (HTTP ' + res.status + ').');
-  if (j.ok === false || !res.ok) { const er = new Error(j.error || 'Falha (HTTP ' + res.status + ').'); er.code = j.code; throw er; }
+  if (j.ok === false || !res.ok) {
+    const er = new Error(j.error || 'Falha (HTTP ' + res.status + ').'); er.code = j.code;
+    if (j.code === 'sessao') { dropSession(); Cloud.loaded = false; S.ui.loginErr = j.error; setTimeout(() => render(true), 0); }
+    throw er;
+  }
   return j;
 }
 
@@ -467,6 +489,7 @@ async function cloudLoad(opts = {}) {
     if (pendingCount() && !opts.force) throw new Error('Alterações novas durante a leitura; leitura descartada.');
     const t = j.tables || {};
     const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, auto: {}, cfg: rowsToCfg(t.Config || []) };
+    cl.cfgU = {}; (t.Config || []).forEach(r => { cl.cfgU[String(r.key)] = String(r.updatedAt || ''); });
     (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else if (c.kind === 'auto') cl.auto[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
     const firstRead = !Cloud.loaded, extra = { lines: [], products: [], moves: [], conf: [] };
     if (firstRead) { // primeira leitura neste navegador: o que só existe aqui é mantido e enviado (nunca descartado)
@@ -483,7 +506,8 @@ async function cloudLoad(opts = {}) {
       Object.keys(S.auto).forEach(i => { if (!cl.auto[i] && !cl.ok[i] && !cl.recv[i]) { cl.auto[i] = 1; extra.conf.push([i, 'auto']); } });
       if (!(t.Config || []).length) cl.cfg = S.cfg;
     }
-    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg;
+    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg; S.cfgU = cl.cfgU;
+    Cloud.script = Number(j.version) || 1;
     const imp = (t.Importacoes || []).slice(-1)[0];
     S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));
     Cloud.unsynced = extra.lines.length + extra.products.length + extra.moves.length + extra.conf.length;
@@ -499,17 +523,21 @@ async function cloudLoad(opts = {}) {
 }
 
 /* ---------- fila de gravação (somente o que mudou; nunca "regravar tudo") ---------- */
-function qUp(t, key, row) { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; afterChange(); }
+// AUTO = alteração feita sozinha pelo painel (cadastro de anúncio novo, arquivo automático, baixa automática):
+// se conflitar com outra tela, a planilha vence em silêncio (a outra tela já fez a mesma coisa)
+let AUTO = false;
+function asAuto(fn) { const was = AUTO; AUTO = true; try { return fn(); } finally { AUTO = was; } }
+function qUp(t, key, row) { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row, auto: AUTO }; afterChange(); }
 function qDel(t, key) { Cloud.queue[t + '|' + key] = { t, op: 'delete', key }; afterChange(); }
 function qCfg(obj) { Object.assign(Cloud.cfgQ, obj); afterChange(); }
 const pushLine = l => qUp('Vendas', l.id, lineToRow(l));
 const pushProduct = p => qUp('Produtos', p.id, productToRow(p));
-const pushMove = m => qUp('Movimentos', m.id, m);
+const pushMove = m => qUp('Movimentos', m.id, moveToRow(m));
 const pushConfirm = (id, kind, on) => on ? qUp('Confirmacoes', id, { id, kind, at: new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
 const pushCfg = () => qCfg(cfgToKv(S.cfg));
 // várias linhas de uma vez (ex.: baixa automática de centenas de vendas) sem regravar o cache a cada uma
-function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; }); afterChange(); }
-const canWrite = () => !hasConn() || Cloud.loaded;
+function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row, auto: AUTO }; }); afterChange(); }
+const canWrite = () => DEMO || Cloud.loaded; // nada é gravado (nem em memória) antes de ler a planilha
 function afterChange() {
   cacheSaveSoon();
   if (!hasConn()) { renderStatus(); return; }
@@ -524,22 +552,35 @@ async function cloudFlush(force) {
   const cfgKeys = Object.keys(Cloud.cfgQ);
   if (!entries.length && !cfgKeys.length) { if (Cloud.status === 'pending') setStatus('ok'); return; }
   Cloud.busy = true; setStatus('syncing');
+  let conflicts = 0, userConf = 0;
   try {
+    // trava de conflito: cada linha vai com _base = a versão (updatedAt) que este navegador leu da planilha
+    const objs = {}, objOf = (t, key) => { if (!REF_T[t]) return null; const m = objs[t] || (objs[t] = new Map(REF_T[t]().map(x => [String(x.id), x]))); return m.get(String(key)) || null; };
+    const withBase = e => { if (!REF_T[e.t]) return e.row; const o = objOf(e.t, e.key); return Object.assign({}, e.row, { _base: o && o._u ? o._u : '' }); };
     const by = {};
     entries.forEach(([k, e]) => { const b = (by[e.t] = by[e.t] || { up: [], del: [] }); (e.op === 'upsert' ? b.up : b.del).push([k, e]); });
     const ops = [], meta = []; // meta[i] = entradas da fila cobertas por ops[i]
     Object.entries(by).forEach(([t, b]) => {
-      for (let i = 0; i < b.up.length; i += CHUNK) { const part = b.up.slice(i, i + CHUNK); ops.push({ t, op: 'upsert', rows: part.map(x => x[1].row) }); meta.push(part); }
+      for (let i = 0; i < b.up.length; i += CHUNK) { const part = b.up.slice(i, i + CHUNK); ops.push({ t, op: 'upsert', rows: part.map(x => withBase(x[1])) }); meta.push(part); }
       for (let i = 0; i < b.del.length; i += 200) { const part = b.del.slice(i, i + 200); ops.push({ t, op: 'delete', keys: part.map(x => x[1].key) }); meta.push(part); }
     });
     const kv = {}; cfgKeys.forEach(k => { kv[k] = Cloud.cfgQ[k]; });
-    if (cfgKeys.length) { ops.push({ t: 'Config', op: 'set', kv }); meta.push(null); }
+    const cbase = {}; cfgKeys.forEach(k => { cbase[k] = (S.cfgU || {})[k] || ''; });
+    if (cfgKeys.length) { ops.push({ t: 'Config', op: 'set', kv, base: cbase }); meta.push(null); }
     for (let i = 0; i < ops.length; i += 6) {
       const j = await api('write', { ops: ops.slice(i, i + 6) });
       Cloud.rev = j.rev || Cloud.rev;
+      const conf = new Set((j.conflicts || []).map(c => c.t + '|' + c.key)); conflicts += conf.size;
       for (let q = i; q < Math.min(i + 6, ops.length); q++) { // tira da fila só o que foi enviado e não mudou desde então
-        if (!meta[q]) { cfgKeys.forEach(k => { if (Cloud.cfgQ[k] === kv[k]) delete Cloud.cfgQ[k]; }); continue; }
-        meta[q].forEach(([k, e]) => { if (Cloud.queue[k] === e) delete Cloud.queue[k]; });
+        if (!meta[q]) {
+          cfgKeys.forEach(k => { if (Cloud.cfgQ[k] === kv[k]) delete Cloud.cfgQ[k]; if (conf.has('Config|' + k)) userConf++; else if (j.now) (S.cfgU = S.cfgU || {})[k] = j.now; });
+          continue;
+        }
+        meta[q].forEach(([k, e]) => {
+          if (Cloud.queue[k] === e) delete Cloud.queue[k];
+          if (conf.has(k) && !e.auto) userConf++;
+          const o = j.now && !conf.has(k) && objOf(e.t, e.key); if (o) o._u = j.now; // a próxima alteração parte desta versão
+        });
       }
       cacheSave();
     }
@@ -550,13 +591,20 @@ async function cloudFlush(force) {
     setStatus('error', e.message); Cloud.retry = Math.min(Cloud.retry + 1, 5);
     if (e.code !== 'token') { clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), Math.min(60000, 5000 * Math.pow(2, Cloud.retry))); }
   } finally { Cloud.busy = false; }
+  if (conflicts) { // outro navegador mudou o mesmo item antes: a planilha vence e esta tela é recarregada
+    if (userConf) S.syncMsg = userConf + ' alteração(ões) não foram gravadas porque o mesmo item tinha sido mudado em outra tela pouco antes. Os dados foram recarregados da planilha: confira e refaça se precisar.';
+    Cloud.conflicts += conflicts;
+    if (!pendingCount() && await cloudLoad()) render(true); else if (typeof render === 'function') render(true);
+  }
+}
+async function checkRemote() {
+  if (!hasConn() || !Cloud.loaded || Cloud.busy || Cloud.loading || pendingCount()) return;
+  try { const j = await api('rev'); if (j.rev !== Cloud.rev && !pendingCount() && !Cloud.busy) { if (await cloudLoad()) render(true); } } catch (e) { /* tenta no próximo ciclo */ }
 }
 function startPolling() {
   clearInterval(Cloud.poller);
-  Cloud.poller = setInterval(async () => {
-    if (!hasConn() || !Cloud.loaded || Cloud.busy || Cloud.loading || pendingCount() || document.hidden) return;
-    try { const j = await api('rev'); if (j.rev !== Cloud.rev && !pendingCount()) { if (await cloudLoad()) render(true); } } catch (e) { /* tenta no próximo ciclo */ }
-  }, 45000);
+  // sincronia automática: confere a versão da planilha a cada 15 s (e ao voltar para a aba) e relê se mudou
+  Cloud.poller = setInterval(() => { if (!document.hidden) checkRemote(); }, 15000);
 }
 
 /* ====================== produtos: cadastro fixo (aba Produtos) ======================
@@ -584,7 +632,8 @@ function listingTitles() {
   for (const l of S.lines) { const k = l.lid || NOLISTING; if (!m[k] || l.day >= m[k].day) m[k] = { t: l.title, day: l.day }; }
   return m;
 }
-function ensureProducts() {
+function ensureProducts() { return asAuto(ensureProducts0); }
+function ensureProducts0() {
   if (!canWrite()) return false;
   const LT = listingTitles(), ign = new Set(S.cfg.ignoreL || []), byL = {}, byT = {}, touched = new Set();
   S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; const t = LT[l] && titleNorm(LT[l].t); if (t && !byT[t]) byT[t] = p; }));
@@ -592,7 +641,8 @@ function ensureProducts() {
     if (byL[lid] || ign.has(lid) || !realListing(lid)) continue;
     const tn = titleNorm(LT[lid].t);
     let p = tn && byT[tn];
-    if (!p) { p = newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))); S.products.push(p); if (tn) byT[tn] = p; }
+    // id derivado do anúncio: se duas telas cadastrarem o mesmo anúncio ao mesmo tempo, a planilha recusa o segundo (sem duplicar)
+    if (!p) { p = Object.assign(newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))), { id: 'p-' + String(lid).toLowerCase().replace(/[^a-z0-9]/g, '') }); if (S.products.some(q => q.id === p.id)) p.id = uid(); S.products.push(p); if (tn) byT[tn] = p; }
     p.listings.push(lid); byL[lid] = p; touched.add(p);
   }
   touched.forEach(pushProduct);
@@ -621,7 +671,8 @@ function migrateProducts() {
   S.cfg.pmodel = 2; pushCfg();
 }
 // produto sem venda há mais de ARCH_DAYS dias vai para o arquivo (e volta sozinho se vender de novo)
-function autoArchive() {
+function autoArchive() { asAuto(autoArchive0); }
+function autoArchive0() {
   if (!canWrite()) return;
   const last = {};
   E.forEach(x => { if (x.pid && !x.refunded && (!last[x.pid] || x.day > last[x.pid])) last[x.pid] = x.day; });
@@ -637,7 +688,8 @@ function autoArchive() {
 }
 // baixa automática: 30 dias depois da venda (janela de reembolso do ML) sem confirmação nem recebimento,
 // a venda é concluída e o registro fica gravado na aba Confirmacoes (tipo "auto").
-function autoSettle() {
+function autoSettle() { asAuto(autoSettle0); }
+function autoSettle0() {
   if (!canWrite()) return;
   const at = TODAY, add = [];
   E.forEach(x => { if (x.aged && !x.refunded && !x.ign && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
@@ -1351,7 +1403,18 @@ function vPlanilha() {
   if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
   const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = hasConn() ? pendingCount() : 0;
   const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
-  return `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
+  const oldScript = Cloud.loaded && Cloud.script < 2 ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Atualize o script da planilha (versão 2, com trava contra sobrescrita).</b> No Apps Script, cole o código de “Passo a passo” abaixo <b>mantendo a linha <code>var TOKEN = '…'</code> que já está lá</b>, salve e faça <b>Implantar › Gerenciar implantações › editar › Nova versão</b>. Até lá, a planilha aceita gravações sem conferir a versão de cada linha.</div></div>` : '';
+  const senha = `<section class="card" style="margin-bottom:14px"><header><h3>${ico('bolt')}Entrar com senha em qualquer navegador</h3>${Cloud.sess ? '<span class="chip good">Em uso neste navegador</span>' : ''}</header><div class="body stack">
+    <p style="margin:0">Com isto ativo, qualquer navegador ou computador abre o painel só com a <b>senha do portal</b> e já lê a versão mais nova da planilha. Não há cópia guardada no navegador nem link para copiar.</p>
+    <ol style="margin:0;padding-left:20px;line-height:1.8">
+      <li>Na Vercel, abra o projeto › <b>Settings › Environment Variables</b> e crie as três variáveis (ambiente <b>Production</b>):
+        <div class="hint" style="line-height:2"><code>PAINEL_SENHA</code> = a senha do portal · <code>PAINEL_TOKEN</code> = ${Cloud.conn.token ? '<button class="btn sm" data-act="copytok">Copiar token</button>' : 'o token que está no script (var TOKEN)'} · <code>PAINEL_WEBAPP_URL</code> = ${Cloud.conn.url ? '<button class="btn sm" data-act="copyurl">Copiar URL</button>' : 'a URL do Web App (termina em /exec)'}</div></li>
+      <li>Em <b>Deployments</b>, no último deploy, clique em <b>⋯ › Redeploy</b> (as variáveis só valem para um deploy novo).</li>
+      <li>Pronto: abra o painel em outro navegador e entre com a senha.</li>
+    </ol>
+    <p class="hint" style="margin:0">O token e a URL ficam só no servidor. Trocar a senha (ou o token) na Vercel desconecta todas as sessões abertas.</p>
+  </div></section>`;
+  return oldScript + senha + `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
     ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><small>Última gravação/leitura</small><b>${Cloud.lastOk ? Cloud.lastOk.toLocaleString('pt-BR') : '—'}</b></div><div><small>Alterações aguardando envio</small><b class="num ${pend ? 'wn' : ''}">${pend}</b></div><div><small>Versão da planilha</small><b class="num">${Cloud.rev}</b></div><div><small>Dados neste navegador</small><b class="num">${int(S.lines.length)} vendas · ${S.products.length} produtos</b></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="ctest">Testar conexão</button><button class="btn" data-act="csync">Sincronizar agora</button><button class="btn" data-act="cupload" title="Grava na planilha tudo o que está neste navegador (só insere e atualiza, nunca apaga)">Enviar dados deste navegador</button></div>
@@ -1458,14 +1521,29 @@ const ROUTES = {
 const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
 const HREV = { visao: 'visao-geral' };
 function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
-// navegador sem conexão: em vez de mostrar números antigos como se fossem os atuais, pede a conexão primeiro
-function offGate() {
-  return `<section class="card" style="max-width:720px;margin:24px auto"><header><h3>${ico('warn')}Este navegador ainda não está conectado à planilha</h3></header><div class="body stack">
-    <p style="margin:0">Cada navegador (e cada <b>perfil</b> do Chrome) guarda a própria conexão. Este aqui não tem, então só tem uma <b>cópia antiga</b> dos dados, sem os custos e baixas da planilha.</p>
-    <ol style="margin:0;padding-left:20px;line-height:1.7"><li>Em um navegador que mostra <b>“Salvo na planilha”</b>, abra <b>Planilha (banco de dados)</b> e clique em <b>Copiar link de acesso</b>.</li><li>Cole o link aqui embaixo e clique em <b>Conectar</b>.</li></ol>
-    <div style="display:flex;gap:8px"><input type="text" id="plink" style="flex:1" placeholder="Cole aqui o link de acesso (…/painel/#acesso=…)" autocomplete="off"><button class="btn pri" data-act="pastelink">Conectar</button></div>
-    <p class="hint" style="margin:0">Ou conecte com token e URL em <a class="link" href="#planilha">Planilha (banco de dados)</a>. · <a class="link" href="javascript:void 0" data-act="offview">Ver a cópia antiga mesmo assim</a></p>
-  </div></section>`;
+// Portão de entrada: sem sessão, pede a senha; com sessão, só mostra os números depois de ler a planilha.
+// Nunca há "cópia antiga" na tela: os dados vêm sempre da planilha, em qualquer navegador ou máquina.
+function gateHtml() {
+  const u = S.ui;
+  if (!hasConn()) {
+    const semCfg = u.modo === false;
+    return `<section class="card" style="max-width:460px;margin:8vh auto 0"><header><h3>${ico('bolt')}Entrar no Painel ML</h3></header><div class="body stack">
+      <p style="margin:0" class="hint">Digite a senha do portal. Os dados vêm direto da planilha, sempre na versão mais nova.</p>
+      <form onsubmit="return false" style="display:flex;gap:8px"><input type="password" id="psenha" style="flex:1" placeholder="Senha" autocomplete="current-password" ${u.loginBusy ? 'disabled' : ''}><button class="btn pri" data-act="login" ${u.loginBusy ? 'disabled' : ''}>${u.loginBusy ? 'Entrando…' : 'Entrar'}</button></form>
+      ${u.loginErr ? `<div class="alert bad">${ico('warn')}<div>${esc(u.loginErr)}</div></div>` : ''}
+      ${semCfg ? `<div class="alert">${ico('warn')}<div>A entrada por senha ainda não foi ativada no servidor. Em um navegador já conectado, abra <b>Planilha (banco de dados)</b> e siga “Entrar com senha em qualquer navegador”.</div></div>` : ''}
+      <p class="hint" style="margin:0"><a class="link" href="#planilha">Configuração avançada (token e URL)</a></p>
+    </div></section>`;
+  }
+  if (Cloud.status === 'error') {
+    return `<section class="card" style="max-width:560px;margin:8vh auto 0"><header><h3>${ico('warn')}Não consegui ler a planilha</h3></header><div class="body stack">
+      <div class="alert bad">${ico('warn')}<div>${esc(Cloud.err || 'Erro desconhecido.')}</div></div>
+      <p class="hint" style="margin:0">Nenhum número é mostrado sem a leitura da planilha, para não haver dado desatualizado na tela.</p>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="retryload">Tentar de novo</button><button class="btn" data-act="logout">Sair</button></div>
+    </div></section>`;
+  }
+  return `<section class="card" style="max-width:460px;margin:8vh auto 0"><div class="body stack" style="align-items:center;text-align:center;padding:28px">
+    <b>Carregando os dados da planilha…</b><span class="hint">Leva alguns segundos. Os números aparecem já na versão mais nova.</span></div></section>`;
 }
 function statusHtml() {
   const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -1482,7 +1560,7 @@ function renderSide() {
   <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
   <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
   <div class="cstat">${statusHtml()}</div>
-  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span><span class="hint" title="Versão do painel: todos os navegadores devem mostrar a mesma">versão ${esc(BUILD)}</span></div>`;
+  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span><span class="hint" title="Versão do painel: atualiza sozinha quando sai uma nova">versão ${esc(BUILD)}</span>${!DEMO && hasConn() ? '<a class="link hint" href="javascript:void 0" data-act="logout">Sair</a>' : ''}</div>`;
 }
 const inRange = x => inR(x, range());
 function renderTop() {
@@ -1503,10 +1581,10 @@ function render(keepScroll) {
   S.ui.route = route();
   const sy = window.scrollY, ae = document.activeElement, aid = ae && ae.id;
   renderSide(); renderTop();
-  const offWarn = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Este navegador não está conectado à planilha.</b> Os números abaixo são uma cópia antiga guardada só neste navegador e podem estar errados (sem custos, sem estoque, sem baixas). <a class="link" href="#planilha">Conectar agora</a> ou abra o <b>link de acesso</b> gerado em um navegador já conectado (Planilha → Usar em outro navegador).</div></div>` : '';
-  const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Há uma versão nova do painel.</b> <button class="btn sm pri" data-act="reload">Atualizar agora</button></div></div>` : '';
-  const gate = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' && !S.ui.offView;
-  $('#page').innerHTML = newVer + (gate ? offGate() : offWarn + ROUTES[S.ui.route][2]());
+  const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Versão nova do painel:</b> atualizando assim que terminar de salvar… <button class="btn sm" data-act="reload">Atualizar agora</button></div></div>` : '';
+  const msg = S.syncMsg ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div>${esc(S.syncMsg)} <button class="btn sm" data-act="dismissmsg">Entendi</button></div></div>` : '';
+  const gate = !DEMO && !Cloud.loaded && S.ui.route !== 'planilha';
+  $('#page').innerHTML = gate ? gateHtml() : newVer + msg + ROUTES[S.ui.route][2]();
   $('#modal').innerHTML = modalHtml();
   if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
   document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
@@ -1662,7 +1740,7 @@ async function act(a, t) {
     case 'doimport': {
       const pv = u.preview; if (!pv) return;
       const m = new Map(S.lines.map(l => [l.id, l])), changed = [];
-      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
+      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note, _u: o._u } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
         if (!o || SAME_F.some(k => String(o[k]) !== String(row[k]))) { m.set(n.id, row); changed.push(row); } });
       S.lines = [...m.values()]; S.source = pv.name; S.importedAt = new Date().toLocaleString('pt-BR');
       qUpMany('Vendas', changed.map(l => [l.id, lineToRow(l)]));
@@ -1711,7 +1789,21 @@ async function act(a, t) {
       if (!useAccessLink(v)) { alert_('Esse não parece um link de acesso. Copie de novo em um navegador já conectado: Planilha → "Copiar link de acesso".'); return; }
       location.hash = '#visao-geral'; location.reload(); return;
     }
-    case 'offview': S.ui.offView = true; break;
+    case 'login': {
+      const pw = ($('#psenha') || {}).value || ''; if (!pw || u.loginBusy) return;
+      u.loginErr = ''; u.loginBusy = true; render(true);
+      try {
+        const j = await apiLogin(pw); lsSet('pml.sess', { s: j.session, exp: j.exp }); Cloud.sess = j.session;
+        u.loginBusy = false; setStatus('syncing'); render(true);
+        await cloudLoadFirst(); render(true);
+      } catch (e) { u.loginBusy = false; u.loginErr = e.message; render(true); setTimeout(() => { const i = $('#psenha'); if (i) i.focus(); }, 0); }
+      return;
+    }
+    case 'logout': dropSession(); Cloud.conn = { url: '', token: '' }; try { localStorage.removeItem('pml.conn'); } catch (e) { /* ignora */ } location.hash = '#visao-geral'; location.reload(); return;
+    case 'retryload': setStatus('syncing'); render(true); await cloudLoadFirst(); render(true); return;
+    case 'dismissmsg': S.syncMsg = ''; break;
+    case 'copytok': copyText(Cloud.conn.token, null); return;
+    case 'copyurl': copyText(Cloud.conn.url, null); return;
     case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
@@ -1813,15 +1905,24 @@ function takeAccessLink() {
   history.replaceState(null, '', location.pathname + '#visao-geral');
   return ok;
 }
+// versão nova publicada: a página se atualiza sozinha (depois de gravar o que está pendente e sem atrapalhar uma digitação)
 async function checkBuild() {
-  if (DEMO || S.newBuild) return;
+  if (DEMO) return;
+  if (S.newBuild) { autoUpdate(); return; }
   try {
     const t = await (await fetch(location.pathname, { cache: 'no-store' })).text(), m = t.match(/const BUILD = "([^"]+)"/);
-    if (m && m[1] !== BUILD) { S.newBuild = m[1]; render(true); }
+    if (m && m[1] !== BUILD) { S.newBuild = m[1]; render(true); autoUpdate(); }
   } catch (e) { /* sem rede: tenta depois */ }
 }
-setInterval(checkBuild, 5 * 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
+function autoUpdate() {
+  const ae = document.activeElement, typing = !document.hidden && ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== 'q';
+  if (pendingCount() || Cloud.busy || Cloud.loading || S.ui.modal || S.ui.preview || typing) { if (pendingCount()) cloudFlush(); clearTimeout(autoUpdate.t); autoUpdate.t = setTimeout(autoUpdate, 4000); return; }
+  location.reload();
+}
+setInterval(checkBuild, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkBuild(); checkRemote(); } });
+addEventListener('focus', () => { checkBuild(); checkRemote(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'psenha') { e.preventDefault(); act('login', e.target); } });
 (async function boot() {
   const linked = !DEMO && takeAccessLink();
   const had = linked ? false : cacheLoad();
@@ -1830,8 +1931,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     S.products = SEED.products.map(p => Object.assign({ lead: 0, cover: 0, archived: 0 }, p)); S.cfg.tax = SEED.tax; S.source = 'exemplo (planilha de 01/12)';
   }
   S.lines.forEach(l => { NUMF.forEach(k => { if (typeof l[k] !== 'number') l[k] = 0; }); STRF.forEach(k => { if (typeof l[k] !== 'string') l[k] = l[k] == null ? '' : String(l[k]); }); });
-  if (!location.hash && !DEMO && !hasConn() && !S.lines.length) location.hash = '#planilha';
+  if (!DEMO && hasConn()) setStatus('syncing');
   render();
+  if (!DEMO && !hasConn()) { S.ui.modo = await apiModo(); render(true); const i = $('#psenha'); if (i) i.focus(); }
   if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) cloudFlush(); }
 })();
 

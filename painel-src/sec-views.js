@@ -251,7 +251,18 @@ function vPlanilha() {
   if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
   const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = hasConn() ? pendingCount() : 0;
   const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
-  return `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
+  const oldScript = Cloud.loaded && Cloud.script < 2 ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Atualize o script da planilha (versão 2, com trava contra sobrescrita).</b> No Apps Script, cole o código de “Passo a passo” abaixo <b>mantendo a linha <code>var TOKEN = '…'</code> que já está lá</b>, salve e faça <b>Implantar › Gerenciar implantações › editar › Nova versão</b>. Até lá, a planilha aceita gravações sem conferir a versão de cada linha.</div></div>` : '';
+  const senha = `<section class="card" style="margin-bottom:14px"><header><h3>${ico('bolt')}Entrar com senha em qualquer navegador</h3>${Cloud.sess ? '<span class="chip good">Em uso neste navegador</span>' : ''}</header><div class="body stack">
+    <p style="margin:0">Com isto ativo, qualquer navegador ou computador abre o painel só com a <b>senha do portal</b> e já lê a versão mais nova da planilha. Não há cópia guardada no navegador nem link para copiar.</p>
+    <ol style="margin:0;padding-left:20px;line-height:1.8">
+      <li>Na Vercel, abra o projeto › <b>Settings › Environment Variables</b> e crie as três variáveis (ambiente <b>Production</b>):
+        <div class="hint" style="line-height:2"><code>PAINEL_SENHA</code> = a senha do portal · <code>PAINEL_TOKEN</code> = ${Cloud.conn.token ? '<button class="btn sm" data-act="copytok">Copiar token</button>' : 'o token que está no script (var TOKEN)'} · <code>PAINEL_WEBAPP_URL</code> = ${Cloud.conn.url ? '<button class="btn sm" data-act="copyurl">Copiar URL</button>' : 'a URL do Web App (termina em /exec)'}</div></li>
+      <li>Em <b>Deployments</b>, no último deploy, clique em <b>⋯ › Redeploy</b> (as variáveis só valem para um deploy novo).</li>
+      <li>Pronto: abra o painel em outro navegador e entre com a senha.</li>
+    </ol>
+    <p class="hint" style="margin:0">O token e a URL ficam só no servidor. Trocar a senha (ou o token) na Vercel desconecta todas as sessões abertas.</p>
+  </div></section>`;
+  return oldScript + senha + `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
     ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><small>Última gravação/leitura</small><b>${Cloud.lastOk ? Cloud.lastOk.toLocaleString('pt-BR') : '—'}</b></div><div><small>Alterações aguardando envio</small><b class="num ${pend ? 'wn' : ''}">${pend}</b></div><div><small>Versão da planilha</small><b class="num">${Cloud.rev}</b></div><div><small>Dados neste navegador</small><b class="num">${int(S.lines.length)} vendas · ${S.products.length} produtos</b></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="ctest">Testar conexão</button><button class="btn" data-act="csync">Sincronizar agora</button><button class="btn" data-act="cupload" title="Grava na planilha tudo o que está neste navegador (só insere e atualiza, nunca apaga)">Enviar dados deste navegador</button></div>

@@ -6,14 +6,29 @@ const ROUTES = {
 const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
 const HREV = { visao: 'visao-geral' };
 function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
-// navegador sem conexão: em vez de mostrar números antigos como se fossem os atuais, pede a conexão primeiro
-function offGate() {
-  return `<section class="card" style="max-width:720px;margin:24px auto"><header><h3>${ico('warn')}Este navegador ainda não está conectado à planilha</h3></header><div class="body stack">
-    <p style="margin:0">Cada navegador (e cada <b>perfil</b> do Chrome) guarda a própria conexão. Este aqui não tem, então só tem uma <b>cópia antiga</b> dos dados, sem os custos e baixas da planilha.</p>
-    <ol style="margin:0;padding-left:20px;line-height:1.7"><li>Em um navegador que mostra <b>“Salvo na planilha”</b>, abra <b>Planilha (banco de dados)</b> e clique em <b>Copiar link de acesso</b>.</li><li>Cole o link aqui embaixo e clique em <b>Conectar</b>.</li></ol>
-    <div style="display:flex;gap:8px"><input type="text" id="plink" style="flex:1" placeholder="Cole aqui o link de acesso (…/painel/#acesso=…)" autocomplete="off"><button class="btn pri" data-act="pastelink">Conectar</button></div>
-    <p class="hint" style="margin:0">Ou conecte com token e URL em <a class="link" href="#planilha">Planilha (banco de dados)</a>. · <a class="link" href="javascript:void 0" data-act="offview">Ver a cópia antiga mesmo assim</a></p>
-  </div></section>`;
+// Portão de entrada: sem sessão, pede a senha; com sessão, só mostra os números depois de ler a planilha.
+// Nunca há "cópia antiga" na tela: os dados vêm sempre da planilha, em qualquer navegador ou máquina.
+function gateHtml() {
+  const u = S.ui;
+  if (!hasConn()) {
+    const semCfg = u.modo === false;
+    return `<section class="card" style="max-width:460px;margin:8vh auto 0"><header><h3>${ico('bolt')}Entrar no Painel ML</h3></header><div class="body stack">
+      <p style="margin:0" class="hint">Digite a senha do portal. Os dados vêm direto da planilha, sempre na versão mais nova.</p>
+      <form onsubmit="return false" style="display:flex;gap:8px"><input type="password" id="psenha" style="flex:1" placeholder="Senha" autocomplete="current-password" ${u.loginBusy ? 'disabled' : ''}><button class="btn pri" data-act="login" ${u.loginBusy ? 'disabled' : ''}>${u.loginBusy ? 'Entrando…' : 'Entrar'}</button></form>
+      ${u.loginErr ? `<div class="alert bad">${ico('warn')}<div>${esc(u.loginErr)}</div></div>` : ''}
+      ${semCfg ? `<div class="alert">${ico('warn')}<div>A entrada por senha ainda não foi ativada no servidor. Em um navegador já conectado, abra <b>Planilha (banco de dados)</b> e siga “Entrar com senha em qualquer navegador”.</div></div>` : ''}
+      <p class="hint" style="margin:0"><a class="link" href="#planilha">Configuração avançada (token e URL)</a></p>
+    </div></section>`;
+  }
+  if (Cloud.status === 'error') {
+    return `<section class="card" style="max-width:560px;margin:8vh auto 0"><header><h3>${ico('warn')}Não consegui ler a planilha</h3></header><div class="body stack">
+      <div class="alert bad">${ico('warn')}<div>${esc(Cloud.err || 'Erro desconhecido.')}</div></div>
+      <p class="hint" style="margin:0">Nenhum número é mostrado sem a leitura da planilha, para não haver dado desatualizado na tela.</p>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="retryload">Tentar de novo</button><button class="btn" data-act="logout">Sair</button></div>
+    </div></section>`;
+  }
+  return `<section class="card" style="max-width:460px;margin:8vh auto 0"><div class="body stack" style="align-items:center;text-align:center;padding:28px">
+    <b>Carregando os dados da planilha…</b><span class="hint">Leva alguns segundos. Os números aparecem já na versão mais nova.</span></div></section>`;
 }
 function statusHtml() {
   const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -30,7 +45,7 @@ function renderSide() {
   <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
   <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
   <div class="cstat">${statusHtml()}</div>
-  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span><span class="hint" title="Versão do painel: todos os navegadores devem mostrar a mesma">versão ${esc(BUILD)}</span></div>`;
+  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span><span class="hint" title="Versão do painel: atualiza sozinha quando sai uma nova">versão ${esc(BUILD)}</span>${!DEMO && hasConn() ? '<a class="link hint" href="javascript:void 0" data-act="logout">Sair</a>' : ''}</div>`;
 }
 const inRange = x => inR(x, range());
 function renderTop() {
@@ -51,10 +66,10 @@ function render(keepScroll) {
   S.ui.route = route();
   const sy = window.scrollY, ae = document.activeElement, aid = ae && ae.id;
   renderSide(); renderTop();
-  const offWarn = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Este navegador não está conectado à planilha.</b> Os números abaixo são uma cópia antiga guardada só neste navegador e podem estar errados (sem custos, sem estoque, sem baixas). <a class="link" href="#planilha">Conectar agora</a> ou abra o <b>link de acesso</b> gerado em um navegador já conectado (Planilha → Usar em outro navegador).</div></div>` : '';
-  const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Há uma versão nova do painel.</b> <button class="btn sm pri" data-act="reload">Atualizar agora</button></div></div>` : '';
-  const gate = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' && !S.ui.offView;
-  $('#page').innerHTML = newVer + (gate ? offGate() : offWarn + ROUTES[S.ui.route][2]());
+  const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Versão nova do painel:</b> atualizando assim que terminar de salvar… <button class="btn sm" data-act="reload">Atualizar agora</button></div></div>` : '';
+  const msg = S.syncMsg ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div>${esc(S.syncMsg)} <button class="btn sm" data-act="dismissmsg">Entendi</button></div></div>` : '';
+  const gate = !DEMO && !Cloud.loaded && S.ui.route !== 'planilha';
+  $('#page').innerHTML = gate ? gateHtml() : newVer + msg + ROUTES[S.ui.route][2]();
   $('#modal').innerHTML = modalHtml();
   if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
   document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
@@ -210,7 +225,7 @@ async function act(a, t) {
     case 'doimport': {
       const pv = u.preview; if (!pv) return;
       const m = new Map(S.lines.map(l => [l.id, l])), changed = [];
-      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
+      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note, _u: o._u } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
         if (!o || SAME_F.some(k => String(o[k]) !== String(row[k]))) { m.set(n.id, row); changed.push(row); } });
       S.lines = [...m.values()]; S.source = pv.name; S.importedAt = new Date().toLocaleString('pt-BR');
       qUpMany('Vendas', changed.map(l => [l.id, lineToRow(l)]));
@@ -259,7 +274,21 @@ async function act(a, t) {
       if (!useAccessLink(v)) { alert_('Esse não parece um link de acesso. Copie de novo em um navegador já conectado: Planilha → "Copiar link de acesso".'); return; }
       location.hash = '#visao-geral'; location.reload(); return;
     }
-    case 'offview': S.ui.offView = true; break;
+    case 'login': {
+      const pw = ($('#psenha') || {}).value || ''; if (!pw || u.loginBusy) return;
+      u.loginErr = ''; u.loginBusy = true; render(true);
+      try {
+        const j = await apiLogin(pw); lsSet('pml.sess', { s: j.session, exp: j.exp }); Cloud.sess = j.session;
+        u.loginBusy = false; setStatus('syncing'); render(true);
+        await cloudLoadFirst(); render(true);
+      } catch (e) { u.loginBusy = false; u.loginErr = e.message; render(true); setTimeout(() => { const i = $('#psenha'); if (i) i.focus(); }, 0); }
+      return;
+    }
+    case 'logout': dropSession(); Cloud.conn = { url: '', token: '' }; try { localStorage.removeItem('pml.conn'); } catch (e) { /* ignora */ } location.hash = '#visao-geral'; location.reload(); return;
+    case 'retryload': setStatus('syncing'); render(true); await cloudLoadFirst(); render(true); return;
+    case 'dismissmsg': S.syncMsg = ''; break;
+    case 'copytok': copyText(Cloud.conn.token, null); return;
+    case 'copyurl': copyText(Cloud.conn.url, null); return;
     case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
@@ -361,15 +390,24 @@ function takeAccessLink() {
   history.replaceState(null, '', location.pathname + '#visao-geral');
   return ok;
 }
+// versão nova publicada: a página se atualiza sozinha (depois de gravar o que está pendente e sem atrapalhar uma digitação)
 async function checkBuild() {
-  if (DEMO || S.newBuild) return;
+  if (DEMO) return;
+  if (S.newBuild) { autoUpdate(); return; }
   try {
     const t = await (await fetch(location.pathname, { cache: 'no-store' })).text(), m = t.match(/const BUILD = "([^"]+)"/);
-    if (m && m[1] !== BUILD) { S.newBuild = m[1]; render(true); }
+    if (m && m[1] !== BUILD) { S.newBuild = m[1]; render(true); autoUpdate(); }
   } catch (e) { /* sem rede: tenta depois */ }
 }
-setInterval(checkBuild, 5 * 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
+function autoUpdate() {
+  const ae = document.activeElement, typing = !document.hidden && ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== 'q';
+  if (pendingCount() || Cloud.busy || Cloud.loading || S.ui.modal || S.ui.preview || typing) { if (pendingCount()) cloudFlush(); clearTimeout(autoUpdate.t); autoUpdate.t = setTimeout(autoUpdate, 4000); return; }
+  location.reload();
+}
+setInterval(checkBuild, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkBuild(); checkRemote(); } });
+addEventListener('focus', () => { checkBuild(); checkRemote(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'psenha') { e.preventDefault(); act('login', e.target); } });
 (async function boot() {
   const linked = !DEMO && takeAccessLink();
   const had = linked ? false : cacheLoad();
@@ -378,7 +416,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     S.products = SEED.products.map(p => Object.assign({ lead: 0, cover: 0, archived: 0 }, p)); S.cfg.tax = SEED.tax; S.source = 'exemplo (planilha de 01/12)';
   }
   S.lines.forEach(l => { NUMF.forEach(k => { if (typeof l[k] !== 'number') l[k] = 0; }); STRF.forEach(k => { if (typeof l[k] !== 'string') l[k] = l[k] == null ? '' : String(l[k]); }); });
-  if (!location.hash && !DEMO && !hasConn() && !S.lines.length) location.hash = '#planilha';
+  if (!DEMO && hasConn()) setStatus('syncing');
   render();
+  if (!DEMO && !hasConn()) { S.ui.modo = await apiModo(); render(true); const i = $('#psenha'); if (i) i.focus(); }
   if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) cloudFlush(); }
 })();
