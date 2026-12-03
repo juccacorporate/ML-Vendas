@@ -1,0 +1,265 @@
+/* ====================== gráfico genérico (barras + linhas + referências) ====================== */
+function plot(w, o) {
+  const h = o.h || 220, ml = 46, mr = 10, mt = 10, mb = 26, pw = w - ml - mr, ph = h - mt - mb;
+  const n = (o.bars || o.lines[0]).vals.length; if (!n) return '<div class="empty">Sem dados.</div>';
+  const all = []; (o.bars ? [o.bars] : []).concat(o.lines || []).forEach(s => s.vals.forEach(v => all.push(v))); (o.hl || []).forEach(l => all.push(l.v));
+  const tk = niceTicks(Math.min(0, ...all), Math.max(1, ...all), 4), y0 = tk[0], y1 = tk[tk.length - 1];
+  const Y = v => mt + ph - (v - y0) / (y1 - y0) * ph, slot = pw / n, X = i => ml + slot * i + slot / 2;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  tk.forEach(v => { s += `<line class="gl" x1="${ml}" x2="${w - mr}" y1="${Y(v)}" y2="${Y(v)}" ${v === 0 ? 'stroke-width="1.5"' : 'stroke-dasharray="3 4"'}/><text x="${ml - 7}" y="${Y(v) + 4}" text-anchor="end">${o.fmt ? o.fmt(v) : short(v)}</text>`; });
+  if (o.bars) { const bw = Math.max(2, Math.min(28, slot * .7)); o.bars.vals.forEach((v, i) => { const c = o.bars.colors ? o.bars.colors[i] : (o.bars.col || 'var(--accent)'); s += `<rect x="${X(i) - bw / 2}" y="${Math.min(Y(v), Y(0))}" width="${bw}" height="${Math.max(1, Math.abs(Y(v) - Y(0)))}" rx="2" fill="${c}"/>`; }); }
+  (o.hl || []).forEach(l => { s += `<line x1="${ml}" x2="${w - mr}" y1="${Y(l.v)}" y2="${Y(l.v)}" stroke="${l.col}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${w - mr - 2}" y="${Y(l.v) - 5}" text-anchor="end" style="fill:${l.col}">${l.label}</text>`; });
+  (o.lines || []).forEach(l => { s += `<polyline points="${l.vals.map((v, i) => X(i) + ',' + Y(v)).join(' ')}" fill="none" stroke="${l.col}" stroke-width="${l.sw || 2.2}" ${l.dash ? 'stroke-dasharray="5 4"' : ''}/>`; });
+  const every = Math.ceil(n / Math.max(2, Math.floor(pw / 54)));
+  for (let i = 0; i < n; i++) { if (i % every === 0 && o.labels) s += `<text x="${X(i)}" y="${h - 8}" text-anchor="middle">${o.labels[i]}</text>`; if (o.tip) s += `<rect x="${ml + slot * i}" y="${mt}" width="${slot}" height="${ph}" fill="transparent"${tipAttr(o.tip(i))}/>`; }
+  return s + '</svg>';
+}
+
+/* ====================== Visão geral: extras (reposição, caixa, impostos, boas-vindas) ====================== */
+function welcomeCard() {
+  return `<section class="card"><header><h3>${ico('bolt')}Bem-vindo ao Painel ML</h3></header><div class="body stack">
+    <p style="margin:0">Ainda não há vendas aqui. Em dois passos o painel começa a funcionar:</p>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      <a class="card kpi" style="text-decoration:none;color:inherit" href="#planilha"><div class="l">${ico('grid')}1. Conectar a planilha</div><div class="s">É o banco de dados: tudo que você fizer aqui fica salvo no Google Sheets.</div></a>
+      <a class="card kpi" style="text-decoration:none;color:inherit" href="#importar"><div class="l">${ico('up')}2. Importar as vendas</div><div class="s">Suba a planilha de vendas baixada do Mercado Livre. O formato é o mesmo de sempre.</div></a></div></div></section>`;
+}
+function extraCards(A) {
+  const c = caixa(), st = statsAll(), urgent = st.list.filter(x => x.status === 'ruptura' || x.status === 'comprar').sort((a, b) => URG[a.status] - URG[b.status] || (a.daysLeft || 0) - (b.daysLeft || 0));
+  return `<div class="grid4">
+    <div class="card kpi"><div class="l">${ico('cash')}Caixa disponível</div><div class="v num ${c.cash < 0 ? 'neg' : ''}">${brl(c.cash)}</div><div class="s"><span>aporte ${brl(S.cfg.capital)} − estoque ${brl(c.invest)} + recebido ${brl(c.entradas)}${c.perdas ? ' − perdas ' + brl(c.perdas) : ''}</span></div></div>
+    <div class="card kpi"><div class="l">${ico('pie')}Patrimônio</div><div class="v num">${brl(c.equity)}</div><div class="s"><span>caixa + estoque a custo ${brl(c.stockCost)} + a receber ${brl(c.receber)}</span></div></div>
+    <div class="card kpi"><div class="l">${ico('list')}Impostos a pagar (${nf2.format(S.cfg.tax)}%)</div><div class="v num">${brl(A.tax)}</div><div class="s"><span>sobre o faturamento do período · <a class="link" href="#importar">alterar alíquota</a></span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Reposição de estoque</div><div class="v num ${urgent.length ? 'neg' : ''}">${urgent.length}</div><div class="s"><span>${urgent.length ? urgent.slice(0, 2).map(x => esc(x.p.name)).join(', ') + (urgent.length > 2 ? '…' : '') : 'nenhum produto precisa de compra agora'} · <a class="link" href="#estatistica">ver estatística</a></span></div></div>
+  </div>`;
+}
+
+/* ====================== Estoque ====================== */
+function vEstoque() {
+  const st = statsAll(), SM = {}; st.list.forEach(x => { SM[x.p.id] = x; });
+  const rows = S.products.filter(p => (S.ui.showArch || !p.archived) && (p.listings.length || stockOf(p).sold)).map(p => ({ p, s: stockOf(p), t: SM[p.id] })).sort((a, b) => b.s.sold - a.s.sold);
+  const val = sum(rows, r => r.s.value), units = sum(rows, r => Math.max(0, r.s.stock)), neg = rows.filter(r => r.s.stock < 0).length, alert = rows.filter(r => r.t && (r.t.status === 'comprar' || r.t.status === 'ruptura')).length;
+  const kp = S.ui.kprod && PBY[S.ui.kprod];
+  let o = `<div class="grid4">
+    <div class="card kpi"><div class="l">${ico('cash')}Valor em estoque (custo)</div><div class="v num">${brl(val)}</div><div class="s"><span>capital parado</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span>${rows.length} produtos</span></div></div>
+    <div class="card kpi"><div class="l">${ico('warn')}Precisam de compra</div><div class="v num ${alert ? 'neg' : ''}">${alert}</div><div class="s"><span><a class="link" href="#estatistica">ver sugestões de reposição</a></span></div></div>
+    <div class="card kpi"><div class="l">${ico('warn')}Saldo negativo</div><div class="v num ${neg ? 'neg' : ''}">${neg}</div><div class="s"><span>${neg ? 'falta registrar compras ou estoque inicial' : 'tudo conciliado'}</span></div></div></div>
+  <div class="alert ok">${ico('box')}<div><b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam). Registre cada compra, perda e contagem em <b>Movimento</b>; o <b>Kardex</b> mostra o extrato dia a dia. Os custos (CMV) daqui alimentam todos os lucros do painel.</div></div>
+  <section class="card"><header><h3>${ico('box')}Produtos em circulação</h3>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="showArch" ${S.ui.showArch ? 'checked' : ''}> mostrar arquivados</label>
+    <button class="btn sm" data-act="newprod">+ Novo produto</button></header>
+  <div class="tw"><table><thead><tr><th>Produto</th><th>Custo (CMV)</th><th>Estoque inicial</th><th class="r">Entradas</th><th class="r">Ajustes</th><th class="r">Vendidas</th><th class="r">Saldo</th><th class="r">Cobertura</th><th>Mín.</th><th>Recompra a cada</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${rows.map(({ p, s, t }) => {
+    const ev = p.every > 0 ? s.since / p.every : 0, ng = s.stock < 0;
+    const sit = p.cost <= 0 ? '<span class="chip warn">sem custo</span>' : ng ? '<span class="chip bad">saldo negativo</span>' : t && (t.status === 'comprar' || t.status === 'ruptura') ? '<span class="chip bad">comprar</span>' : s.stock <= p.min ? '<span class="chip bad">abaixo do mínimo</span>' : p.every > 0 && ev >= 1 ? '<span class="chip bad">recomprar</span>' : t && t.status === 'planejar' ? '<span class="chip warn">planejar</span>' : '<span class="chip good">ok</span>';
+    return `<tr class="${S.ui.kprod === p.id ? 'pick on' : ''}"><td style="min-width:210px"><input type="text" value="${esc(p.name)}" data-bind="pname" data-id="${p.id}" style="width:100%">${p.archived ? ' <span class="chip">arquivado</span>' : ''}<div class="hint">${p.listings.map(l => esc(l)).join(' · ') || 'sem anúncio vinculado'}</div></td>
+    <td><input type="number" step="0.01" min="0" class="small-in" value="${p.cost}" data-bind="pcost" data-id="${p.id}">${s.lastCost && Math.abs(s.lastCost - p.cost) > 0.004 ? `<div class="hint">última compra ${brl(s.lastCost)}</div>` : ''}</td>
+    <td><input type="number" step="1" class="small-in" value="${p.stock}" data-bind="pstock" data-id="${p.id}"></td>
+    <td class="r">${int(s.bought)}</td><td class="r ${s.adj < 0 ? 'neg' : ''}">${s.adj ? (s.adj > 0 ? '+' : '') + int(s.adj) : '—'}</td><td class="r">${int(s.sold)}</td>
+    <td class="r ${ng ? 'neg' : ''}"><b>${int(s.stock)}</b><div class="hint">${brl(s.value)}</div></td>
+    <td class="r">${s.cover == null ? '—' : s.cover > 999 ? '>999 d' : int(s.cover) + ' d'}<div class="hint">${nf2.format(s.u14)} un./dia</div></td>
+    <td><input type="number" step="1" min="0" class="small-in" style="width:64px" value="${p.min}" data-bind="pmin" data-id="${p.id}"></td>
+    <td style="min-width:130px"><input type="number" step="1" min="0" class="small-in" value="${p.every || ''}" placeholder="ex.: 400" data-bind="pevery" data-id="${p.id}">${p.every > 0 ? `<div class="bar" style="margin-top:6px" title="${int(s.since)} vendidas desde ${s.lastBuy ? dbry(s.lastBuy) : 'o início'}"><i style="width:${Math.min(100, ev * 100)}%;background:${ev >= 1 ? 'var(--bad)' : ev >= .8 ? 'var(--warn)' : 'var(--accent)'}"></i></div><div class="hint">${int(s.since)}/${int(p.every)} un. vendidas</div>` : ''}</td>
+    <td>${sit}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-act="move" data-id="${p.id}">+ Movimento</button> <button class="btn sm" data-act="kardex" data-id="${p.id}">Kardex</button> <button class="btn sm" data-act="archive" data-id="${p.id}">${p.archived ? 'Reativar' : 'Arquivar'}</button></td></tr>`;
+  }).join('') || '<tr><td colspan="12"><div class="empty">Nenhum produto ainda. Importe as vendas ou crie um produto.</div></td></tr>'}
+  </tbody></table></div></section>`;
+  if (kp) {
+    const s = stockOf(kp), kd = kardex(kp), comprasW = s.buys.length ? sum(s.buys, m => m.qty * m.cost) / (sum(s.buys, m => m.qty) || 1) : 0;
+    o += `<section class="card"><header><h3>${ico('list')}Kardex: ${esc(kp.name)}</h3><button class="btn sm" data-act="move" data-id="${kp.id}">+ Movimento</button><button class="btn sm" data-act="kardex" data-id="">Fechar</button></header><div class="body stack">
+      <div class="stats"><div><small>Saldo atual</small><b class="num ${s.stock < 0 ? 'neg' : ''}">${int(s.stock)} un.</b></div><div><small>Valor em estoque</small><b class="num">${brl(s.value)}</b></div><div><small>Custo médio das compras</small><b class="num">${comprasW ? brl(comprasW) : '—'}</b></div><div><small>Última compra</small><b class="num">${s.lastBuy ? dbry(s.lastBuy) : '—'}</b></div></div>
+      ${comprasW && Math.abs(comprasW - kp.cost) > 0.004 ? `<div class="alert">${ico('warn')}<div>O CMV cadastrado (${brl(kp.cost)}) difere do custo médio das compras (${brl(comprasW)}). <button class="link" data-act="usecmp" data-id="${kp.id}">Usar ${brl(comprasW)} como CMV</button></div></div>` : ''}
+      <div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th class="r">Entrada</th><th class="r">Saída</th><th class="r">Saldo</th><th></th></tr></thead><tbody>
+      ${kd.slice().reverse().map(r => `<tr><td class="num">${r.date ? dbry(r.date) : '—'}</td><td><span class="chip ${r.type === 'venda' ? '' : r.type === 'perda' ? 'bad' : 'acc'}">${r.type === 'venda' ? 'Venda' : r.type === 'base' ? 'Inicial' : esc(MOVE_TYPES[r.type] || r.type)}</span></td><td>${esc(r.desc)}</td><td class="r pos">${r.qin ? '+' + int(r.qin) : ''}</td><td class="r neg">${r.qout ? '-' + int(r.qout) : ''}</td><td class="r ${r.bal < 0 ? 'neg' : ''}"><b>${int(r.bal)}</b></td><td>${r.mid ? `<button class="link" data-act="delmove" data-id="${r.mid}">remover</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></div></section>`;
+  }
+  o += `<section class="card"><header><h3>${ico('tag')}Anúncios vinculados a produtos</h3><span class="hint">Cada produto pode ter vários anúncios (ex.: cores do mesmo kit).</span></header><div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>ID do anúncio</th><th>Título</th><th class="r">Un. vendidas</th><th>Produto vinculado</th></tr></thead><tbody>
+  ${(() => { const m = {}; E.forEach(x => { const k = x.lid || NOLISTING; (m[k] = m[k] || { k, t: x.title, u: 0, p: x.pid }); if (!x.refunded) m[k].u += x.units; }); return Object.values(m).sort((a, b) => b.u - a.u).map(l => `<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" style="max-width:420px" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.u)}</td><td><select data-bind="relink" data-l="${esc(l.k)}">${S.products.map(p => `<option value="${p.id}" ${p.id === l.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td></tr>`).join(''); })()}
+  </tbody></table></div></section>`;
+  return o;
+}
+
+/* ====================== Estatística de saídas ====================== */
+function vEstatistica() {
+  const st = statsAll();
+  if (!st.list.length) return welcomeCard();
+  let list = st.list.slice();
+  const srt = S.ui.srt;
+  list.sort((a, b) => srt === 'venda' ? b.mu - a.mu : srt === 'lucro' ? b.profit - a.profit : srt === 'cobertura' ? (a.daysLeft == null) - (b.daysLeft == null) || (a.daysLeft || 0) - (b.daysLeft || 0) : (URG[a.status] - URG[b.status]) || ((a.daysLeft == null ? 9e9 : a.daysLeft) - (b.daysLeft == null ? 9e9 : b.daysLeft)));
+  const buy = list.filter(x => x.status === 'ruptura' || x.status === 'comprar'), plan = list.filter(x => x.status === 'planejar');
+  const invest = sum(buy.concat(plan), x => x.cost), parado = sum(list, x => x.sk.value), semGiro = list.filter(x => x.status === 'semgiro' && x.sk.stock > 0);
+  let sel = S.ui.sprod && list.find(x => x.p.id === S.ui.sprod) || list.find(x => x.mu > 0) || list[0];
+  const sh = n => `<option value="${n}"`;
+  let o = `<section class="card"><div class="body" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Janela de análise<select data-bind="cfg_win">${[14, 30, 60, 90].map(v => `<option value="${v}" ${S.cfg.win === v ? 'selected' : ''}>últimos ${v} dias</option>`).join('')}</select></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo do fornecedor (dias)<input type="number" min="1" max="120" class="small-in" value="${S.cfg.lead}" data-bind="cfg_lead"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Nível de serviço<select data-bind="cfg_service">${[90, 95, 98].map(v => `<option value="${v}" ${S.cfg.service === v ? 'selected' : ''}>${v}% (folga de segurança)</option>`).join('')}</select></label>
+    <span class="hint" style="margin-left:auto;max-width:420px">A análise usa as saídas dos últimos ${st.W} dias${st.W < S.cfg.win ? ' (todo o histórico disponível)' : ''}. Produtos podem ter prazo e cobertura próprios no detalhe.</span></div></section>
+  <div class="grid4">
+    <div class="card kpi"><div class="l">${ico('warn')}Comprar agora</div><div class="v num ${buy.length ? 'neg' : ''}">${buy.length}</div><div class="s"><span>abaixo do ponto de pedido ou sem estoque</span></div></div>
+    <div class="card kpi"><div class="l">${ico('cash')}Investimento sugerido</div><div class="v num">${brl(invest)}</div><div class="s"><span>${buy.length + plan.length} produto(s) · cobre ${S.cfg.cover} dias</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Capital parado em estoque</div><div class="v num">${brl(parado)}</div><div class="s"><span>a custo, todos os produtos</span></div></div>
+    <div class="card kpi"><div class="l">${ico('clock')}Sem giro com estoque</div><div class="v num ${semGiro.length ? 'wn' : ''}">${semGiro.length}</div><div class="s"><span>${semGiro.length ? 'sem vendas na janela e com saldo' : 'nenhum produto parado'}</span></div></div></div>
+  <section class="card"><header><h3>${ico('trend')}Painel de reposição</h3>
+    <div class="seg">${[['urgencia', 'Urgência'], ['venda', 'Mais vendidos'], ['lucro', 'Maior lucro'], ['cobertura', 'Menor cobertura']].map(([k, l]) => `<button data-act="ui" data-k="srt" data-v="${k}" class="${srt === k ? 'on' : ''}">${l}</button>`).join('')}</div></header>
+  <div class="tw"><table><thead><tr><th>Produto</th><th title="Curva ABC (lucro) · XYZ (regularidade da demanda)">ABC·XYZ</th><th class="r">Saldo</th><th class="r" title="Média de unidades vendidas por dia na janela">Venda/dia</th><th class="r" title="Últimos 14 dias contra os 14 anteriores">Tendência</th><th class="r">Dura</th><th class="r" title="Estoque no qual é hora de pedir: demanda no prazo + folga de segurança">Ponto de pedido</th><th class="r">Sugestão</th><th class="r">Custo da compra</th><th>Situação</th></tr></thead><tbody>
+  ${list.map(x => { const [lb, cl] = STAT_LABEL[x.status]; return `<tr class="pick ${sel && sel.p.id === x.p.id ? 'on' : ''}" data-act="spick" data-id="${x.p.id}"><td><b>${esc(x.p.name)}</b><div class="hint">prazo ${x.L} d · cobertura ${x.C} d</div></td>
+    <td><span class="chip ${x.abc === 'A' ? 'good' : x.abc === 'B' ? 'acc' : ''}">${x.abc}</span> <span class="chip">${x.xyz}</span></td>
+    <td class="r ${x.sk.stock < 0 ? 'neg' : ''}">${int(x.sk.stock)}</td><td class="r">${nf2.format(x.mu)}</td>
+    <td class="r ${x.trend == null ? '' : x.trend >= 0 ? 'pos' : 'neg'}">${x.trend == null ? '—' : (x.trend >= 0 ? '+' : '') + nf0.format(x.trend * 100) + '%'}</td>
+    <td class="r">${x.daysLeft == null ? '—' : x.sk.stock <= 0 ? '0 d' : int(x.daysLeft) + ' d'}${x.out && x.sk.stock > 0 ? `<div class="hint">até ${dbr(x.out)}</div>` : ''}</td>
+    <td class="r">${x.mu > 0 ? int(Math.ceil(x.rop)) : '—'}</td><td class="r"><b>${x.sugg ? int(x.sugg) + ' un.' : '—'}</b></td><td class="r">${x.sugg ? brl(x.cost) : '—'}</td>
+    <td><span class="chip ${cl}">${lb}</span></td></tr>`; }).join('')}
+  </tbody></table></div>
+  <div class="body"><p class="hint" style="margin:0">Como ler: <b>Ponto de pedido</b> = venda/dia × prazo + folga de segurança (z × desvio × √prazo). <b>Sugestão</b> = quanto comprar para cobrir prazo + ${S.cfg.cover} dias, descontado o saldo${list.some(x => x.p.every) ? ' (arredondada ao lote de recompra do produto)' : ''}. <b>ABC</b>: A gera 80% do lucro, B os 15% seguintes, C o resto. <b>XYZ</b>: X vende de forma estável, Y varia, Z é irregular (variação semanal).</p></div></section>`;
+  if (sel) {
+    const x = sel, a = E.anchor, W = x.W, labs = []; for (let i = 0; i < W; i++) labs.push(dbr(dadd(a, -(W - 1 - i))));
+    const ma = x.ser.map((_, i) => mean(x.ser.slice(Math.max(0, i - 6), i + 1)));
+    charts.sdaily = w => plot(w, { h: 220, bars: { vals: x.ser, col: 'var(--accent-soft)' }, lines: [{ vals: ma, col: 'var(--accent)' }], hl: [{ v: x.mu, label: 'média ' + nf2.format(x.mu) + '/dia', col: 'var(--warn)' }], labels: labs, fmt: v => nf0.format(v), tip: i => [dbry(dadd(a, -(W - 1 - i))) + ' (' + wd(dadd(a, -(W - 1 - i))) + ')', x.ser[i] + ' un. vendidas', 'média móvel 7 dias: ' + nf2.format(ma[i])] });
+    const H = Math.min(120, Math.max(30, x.L + x.C + 10)), proj = [], pl = []; for (let d = 0; d <= H; d++) { proj.push(Math.max(0, x.sk.stock - x.mu * d)); pl.push(dbr(dadd(a, d))); }
+    charts.sproj = w => plot(w, { h: 220, lines: [{ vals: proj, col: 'var(--accent)' }], hl: [{ v: x.rop, label: 'ponto de pedido ' + int(Math.ceil(x.rop)), col: 'var(--bad)' }, { v: x.ss, label: 'segurança ' + int(Math.ceil(x.ss)), col: 'var(--warn)' }], labels: pl, fmt: v => nf0.format(v), tip: i => [dbry(dadd(a, i)) + ' (daqui ' + i + ' dias)', 'estoque previsto: ' + int(proj[i]) + ' un.', x.mu > 0 ? 'sem repor, o estoque dura até ' + dbry(x.out || a) : ''] });
+    const wl = x.wkd; charts.swk = w => plot(w, { h: 190, bars: { vals: wl, col: 'var(--accent)' }, labels: WD, fmt: v => nf2.format(v), tip: i => [WD[i], 'média ' + nf2.format(wl[i]) + ' un. neste dia da semana'] });
+    const wkv = x.wk.slice().reverse(), wkl = wkv.map((_, i) => 'sem ' + (i + 1)); charts.sweek = w => wkv.length ? plot(w, { h: 190, bars: { vals: wkv, col: 'var(--accent)' }, lines: [{ vals: wkv.map(() => mean(wkv)), col: 'var(--warn)', dash: 1, sw: 1.5 }], labels: wkl, fmt: v => nf0.format(v), tip: i => [wkl[i] + ' (mais antiga → mais recente)', wkv[i] + ' un. na semana'] }) : '<div class="empty">Menos de 3 semanas de histórico.</div>';
+    o += `<section class="card"><header><h3>${ico('search')}Análise: ${esc(x.p.name)}</h3>
+      <label class="hint" style="display:flex;gap:6px;align-items:center">Prazo próprio (dias)<input type="number" min="0" class="small-in" style="width:64px" value="${x.p.lead || ''}" placeholder="${S.cfg.lead}" data-bind="plead" data-id="${x.p.id}"></label>
+      <label class="hint" style="display:flex;gap:6px;align-items:center">Cobertura própria (dias)<input type="number" min="0" class="small-in" style="width:64px" value="${x.p.cover || ''}" placeholder="${S.cfg.cover}" data-bind="pcover" data-id="${x.p.id}"></label></header><div class="body stack">
+      <div class="stats"><div><small>Saldo atual</small><b class="num">${int(x.sk.stock)} un.</b></div><div><small>Venda média / dia</small><b class="num">${nf2.format(x.mu)}</b></div><div><small>Variação diária (desvio)</small><b class="num">${nf2.format(x.sd)}</b></div><div><small>Estoque de segurança</small><b class="num">${int(Math.ceil(x.ss))} un.</b></div></div>
+      <div class="stats"><div><small>Ponto de pedido</small><b class="num">${int(Math.ceil(x.rop))} un.</b></div><div><small>Vai acabar em</small><b class="num">${x.daysLeft == null ? '—' : x.sk.stock <= 0 ? 'já acabou' : int(x.daysLeft) + ' dias'}</b></div><div><small>Sugestão de compra</small><b class="num">${x.sugg ? int(x.sugg) + ' un.' : 'nenhuma'}</b></div><div><small>Custo da sugestão</small><b class="num">${x.sugg ? brl(x.cost) : '—'}</b></div></div>
+      ${x.status === 'comprar' || x.status === 'ruptura' ? `<div class="alert bad">${ico('warn')}<div><b>${x.status === 'ruptura' ? 'Sem estoque.' : 'Hora de comprar.'}</b> ${x.mu > 0 ? `Com a venda atual (${nf2.format(x.mu)}/dia) e prazo de ${x.L} dias, ${x.sk.stock > 0 ? `o estoque acaba antes da reposição chegar se o pedido não sair agora.` : 'cada dia parado é venda perdida.'}` : ''} Sugestão: <b>${int(x.sugg)} un.</b> (${brl(x.cost)}).</div></div>` : ''}
+      <div><h4 style="margin:0 0 6px;font-size:13px">Saídas por dia (barras) e média móvel de 7 dias</h4><div class="chart" data-chart="sdaily"></div></div>
+      <div><h4 style="margin:0 0 6px;font-size:13px">Projeção do estoque se você não repor</h4><div class="chart" data-chart="sproj"></div><p class="hint" style="margin:6px 0 0">A linha vermelha é o ponto de pedido: quando o estoque cruzar essa linha, o pedido precisa sair para não faltar durante o prazo do fornecedor.</p></div>
+      <div class="g11"><div><h4 style="margin:0 0 6px;font-size:13px">Venda média por dia da semana</h4><div class="chart" data-chart="swk"></div></div><div><h4 style="margin:0 0 6px;font-size:13px">Unidades por semana</h4><div class="chart" data-chart="sweek"></div></div></div></div></section>`;
+  }
+  // Pareto ABC
+  const pa = st.list.slice().sort((a, b) => b.profit - a.profit).filter(x => x.profit > 0);
+  if (pa.length) {
+    charts.spareto = w => plot(w, { h: 200, bars: { vals: pa.map(x => x.share * 100), colors: pa.map(x => x.abc === 'A' ? 'var(--accent)' : x.abc === 'B' ? 'var(--blue)' : 'var(--fg-3)') }, lines: [{ vals: pa.map(x => x.cum * 100), col: 'var(--warn)', sw: 2 }], hl: [{ v: 80, label: '80%', col: 'var(--bad)' }], labels: pa.map(x => shortName(x.p.name).slice(0, 12)), fmt: v => nf0.format(v) + '%', tip: i => [pa[i].p.name, 'lucro na janela: ' + brl(pa[i].profit), nf2.format(pa[i].share * 100) + '% do lucro · acumulado ' + nf2.format(pa[i].cum * 100) + '%', 'classe ' + pa[i].abc] });
+    const mx = {}; st.list.forEach(x => { const k = x.abc + (x.xyz === '—' ? '' : x.xyz); mx[k] = (mx[k] || 0) + 1; });
+    o += `<section class="card"><header><h3>${ico('pie')}Curva ABC: quais produtos sustentam o lucro</h3></header><div class="body stack"><div class="chart" data-chart="spareto"></div>
+      <div class="pills">${['A', 'B', 'C'].map(c => `<span class="chip ${c === 'A' ? 'good' : c === 'B' ? 'acc' : ''}">Classe ${c}: ${st.list.filter(x => x.abc === c).length} produto(s)</span>`).join('')}</div>
+      <p class="hint" style="margin:0">Os produtos A merecem estoque de segurança maior e atenção diária. Os C, estoque enxuto e compras sob demanda.</p></div></section>`;
+  }
+  return o;
+}
+
+/* ====================== Importar ====================== */
+function vImportar() {
+  const pv = S.ui.preview, pc_ = S.ui.catPreview;
+  const dayz = S.lines.map(l => l.day).sort(), first = dayz[0], last = dayz[dayz.length - 1];
+  return `<div class="g11">
+  <section class="card"><header><h3>${ico('up')}Relatório de vendas do Mercado Livre</h3></header><div class="body stack">
+    <label class="drop" id="drop1"><b>Arraste a planilha de vendas (.xlsx) para cá</b><span>ou clique para escolher o arquivo. É o mesmo formato que você já baixa do Mercado Livre. Importar de novo atualiza as vendas existentes e acrescenta as novas.</span><input type="file" id="f1" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.err ? `<div class="alert bad">${ico('warn')}<div>${esc(S.ui.err)}</div></div>` : ''}
+    ${pv ? `<div class="alert ok">${ico('check')}<div><b>Arquivo lido:</b> ${esc(pv.name)}<br>${int(pv.lines.length)} linhas de venda · ${dbry(pv.first)} a ${dbry(pv.last)} · ${int(pv.novas)} novas · ${int(pv.mudou)} com mudança · ${int(pv.igual)} iguais${pv.packs ? ` · ${pv.packs} pacote(s) separados por item` : ''}<br><span class="hint">Dados pessoais dos compradores (nome, CPF, endereço) não são lidos nem guardados.</span></div></div>
+    <div style="display:flex;gap:8px"><button class="btn pri" data-act="doimport">Importar ${int(pv.novas + pv.mudou)} linha(s)</button><button class="btn" data-act="cancelimport">Descartar</button></div>` : ''}
+    ${S.ui.msg1 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg1)}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('cash')}Recebimentos (Entrada de Valores)</h3><span class="chip">opcional</span></header><div class="body stack">
+    <label class="drop" id="drop2"><b>Arraste a planilha de recebimentos aqui</b><span>As vendas que aparecerem como liberadas viram "lucro realizado". A leitura é flexível: procura números de venda e a palavra "liberação".</span><input type="file" id="f2" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.msg2 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg2)}</div></div>` : ''}
+    <p class="hint" style="margin:0">Vendas confirmadas hoje: ${int(Object.keys(S.recv).length)} por recebimentos · ${int(Object.keys(S.ok).length)} por OK manual.</p>
+  </div></section></div>
+  <section class="card"><header><h3>${ico('tag')}Lista de produtos</h3><span class="chip">opcional</span></header><div class="body stack">
+    <label class="drop" id="drop3"><b>Arraste a lista de produtos (.xlsx) aqui</b><span>Procura colunas de nome, custo de compra, estoque e IDs de anúncio (MLB…). Atualiza produtos que já existem e cria os novos.</span><input type="file" id="f3" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.err3 ? `<div class="alert bad">${ico('warn')}<div>${esc(S.ui.err3)}</div></div>` : ''}
+    ${pc_ ? `<div class="alert ok">${ico('check')}<div><b>${esc(pc_.name)}:</b> ${pc_.items.length} produto(s) · ${pc_.items.filter(i => i.p).length} serão atualizados · ${pc_.items.filter(i => !i.p).length} novos</div></div><div style="display:flex;gap:8px"><button class="btn pri" data-act="docat">Aplicar</button><button class="btn" data-act="cancelcat">Descartar</button></div>` : ''}
+    ${S.ui.msg3 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg3)}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('grid')}Base e configurações</h3></header><div class="body stack">
+    <div class="stats"><div><small>Linhas de venda</small><b class="num">${int(S.lines.length)}</b></div><div><small>Período</small><b class="num">${first ? dbr(first) + ' a ' + dbr(last) : '—'}</b></div><div><small>Origem</small><b>${S.source ? esc(S.source) : '—'}</b></div><div><small>Última importação</small><b>${S.importedAt ? esc(S.importedAt) : '—'}</b></div></div>
+    <div class="form"><label>Imposto sobre a receita (%)<input type="number" step="0.1" min="0" value="${S.cfg.tax}" data-bind="cfg_tax"></label>
+    <label>Aporte de capital inicial (R$)<input type="number" step="1" min="0" value="${S.cfg.capital}" data-bind="cfg_capital"></label>
+    <label>Perda em cancelamento<select data-bind="lossShip"><option value="1" ${S.cfg.lossShip ? 'selected' : ''}>Contar o frete retido (regra do painel atual)</option><option value="0" ${!S.cfg.lossShip ? 'selected' : ''}>Contar só se o total ficou negativo</option></select></label></div>
+    <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--fg-2)">Produtos banidos / ignorados (um por linha: parte do título ou ID do anúncio). Vendas deles somem dos cálculos.<textarea id="banned" data-bind="banned" rows="3" style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--fg);font:inherit">${esc(S.cfg.banned.join('\n'))}</textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${DEMO ? '<button class="btn" data-act="reset">Restaurar a base de exemplo</button>' : '<button class="btn" data-act="clearcache">Limpar cache deste navegador</button><span class="hint">Os dados continuam salvos na planilha; o painel os baixa de novo.</span>'}</div>
+  </div></section>`;
+}
+
+/* ====================== Planilha: conexão com o banco de dados ====================== */
+function randomToken() { const a = new Uint8Array(18); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); }
+function scriptWithToken() { return APPS_SCRIPT.replace("var TOKEN = '__TOKEN__';", "var TOKEN = '" + (S.ui.tok || Cloud.conn.token || '__TOKEN__') + "';"); }
+function vPlanilha() {
+  if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
+  const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = pendingCount();
+  const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
+  return `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
+    ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
+    <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><small>Última gravação/leitura</small><b>${Cloud.lastOk ? Cloud.lastOk.toLocaleString('pt-BR') : '—'}</b></div><div><small>Alterações aguardando envio</small><b class="num ${pend ? 'wn' : ''}">${pend}</b></div><div><small>Versão da planilha</small><b class="num">${Cloud.rev}</b></div><div><small>Dados neste navegador</small><b class="num">${int(S.lines.length)} vendas · ${S.products.length} produtos</b></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="ctest">Testar conexão</button><button class="btn" data-act="csync">Sincronizar agora</button><button class="btn" data-act="cupload" title="Grava na planilha tudo o que está neste navegador (só insere e atualiza, nunca apaga)">Enviar dados deste navegador</button></div>
+    ${S.ui.ctest ? `<div class="alert ${S.ui.ctest.ok ? 'ok' : 'bad'}">${ico(S.ui.ctest.ok ? 'check' : 'warn')}<div>${S.ui.ctest.msg.map(esc).join('<br>')}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('bolt')}Conectar</h3></header><div class="body stack">
+    <label class="hint" style="display:flex;flex-direction:column;gap:5px">Token de conexão (a senha entre o painel e a planilha)<div style="display:flex;gap:8px"><input type="text" id="ctok" value="${esc(tok)}" style="flex:1" data-bind="ctok" placeholder="clique em Gerar"><button class="btn" data-act="gentoken">Gerar</button></div></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:5px">URL do Web App (termina em /exec)<input type="text" id="curl" value="${esc(c.url)}" data-bind="curl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <div style="display:flex;gap:8px"><button class="btn pri" data-act="csave">Salvar e conectar</button>${hasConn() ? '<button class="btn" data-act="cforget">Desconectar este navegador</button>' : ''}</div>
+    <p class="hint" style="margin:0">Se a URL estiver configurada na Vercel (variável PAINEL_WEBAPP_URL), pode deixar o campo da URL em branco. O token é sempre necessário.</p>
+  </div></section></div>
+  <section class="card"><header><h3>${ico('list')}Passo a passo (uma vez só)</h3></header><div class="body stack">
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>Crie uma planilha nova no Google Sheets (ex.: "Painel ML - Banco de dados").</li><li>Abra <b>Extensões &gt; Apps Script</b>, apague o código que vier e cole o script abaixo. O token já está preenchido.</li><li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b>. Em "Executar como" escolha <b>Eu</b> e em "Quem pode acessar" escolha <b>Qualquer pessoa</b>. Autorize quando o Google pedir.</li><li>Copie a URL que termina em <b>/exec</b>, cole acima e clique em <b>Salvar e conectar</b>.</li><li>Ao mudar o script no futuro, use <b>Implantar &gt; Gerenciar implantações &gt; Editar &gt; Nova versão</b>.</li></ol>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn" data-act="copyscript">Copiar script</button><span class="hint">As abas Vendas, Produtos, Movimentos, Confirmacoes, Config e Importacoes são criadas sozinhas.</span></div>
+    <textarea readonly rows="8" id="gs" style="width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--fg);font:12px ui-monospace,Menlo,Consolas,monospace">${esc(scriptWithToken())}</textarea>
+  </div></section>`;
+}
+
+/* ====================== Modais ====================== */
+const dlg = (title, body, wide) => `<div class="ov" data-act="closemodal"><div class="dlg" style="max-width:${wide ? 760 : 560}px"><div class="dh"><b>${title}</b><button class="btn sm" data-act="closemodal">Fechar</button></div><div class="db">${body}</div></div></div>`;
+function modalHtml() {
+  const m = S.ui.modal; if (!m) return '';
+  if (m.type === 'sale') {
+    const x = E.find(v => v.id === m.id); if (!x) return '';
+    const R = (l, v, cl) => `<div><span>${l}</span><b class="${cl || ''}">${v}</b></div>`;
+    return dlg('Memória de cálculo · venda ' + esc(x.id), `<div class="stack">
+      <div class="hint">${dbry(x.day)} ${esc(x.ts || '')} · ${esc(x.pname)} · ${x.units} un. ${x.manual ? '· <span class="chip">venda manual</span>' : ''} ${chipStatus(x)}</div>
+      <div class="hint">${esc(x.title)}</div>
+      <div class="res">${R('Receita de produtos', brl(x.rev))}${R('(−) Tarifa de venda do Mercado Livre', brl(-x.fee), 'neg')}${R('(−) Tarifas de envio', brl(-x.shf), 'neg')}${R('(+) Receita de envio', brl(x.shr))}${R('(±) Outros (acréscimo, descontos, estornos)', brl(x.outros))}${R('= A receber do ML (Total)', brl(x.tot))}
+      ${x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
+      ${R('= Lucro', brl(x.profit), x.profit < 0 ? 'neg' : 'pos')}${x.refunded ? '' : R('Margem sobre custo · sobre venda', pc(x.mc) + ' · ' + pc(x.mv))}${R('Dinheiro libera em', dbry(x.rel) + (x.bucket === 'prev' ? ' (' + x.left + ' dias)' : ''))}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${x.refunded && x.cancel ? `<button class="btn" data-act="unrefund" data-id="${x.id}">Desfazer estorno</button>` : ''}${!x.refunded ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Estornar / cancelar</button>` : ''}${x.refunded && !x.cancel ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Registrar prejuízo extra</button>` : ''}${x.manual ? `<button class="btn" data-act="mmanual" data-id="${x.id}">Editar</button><button class="btn" data-act="mdelete" data-id="${x.id}">Excluir</button>` : ''}</div>
+      ${x.note ? `<div class="hint">Observação: ${esc(x.note)}</div>` : ''}</div>`);
+  }
+  if (m.type === 'refund') {
+    const x = E.find(v => v.id === m.id); if (!x) return '';
+    return dlg('Estornar / cancelar venda', `<div class="stack"><div class="hint">${esc(x.pname)} · ${dbry(x.day)} · ${brl(x.rev)}</div>
+      <p style="margin:0">A venda deixa de contar como faturamento e lucro. O frete retido entra como perda (conforme sua configuração). Informe se houve outro prejuízo.</p>
+      <div class="form"><label>Prejuízo extra (R$)<input type="number" step="0.01" min="0" id="rx" value="${x.lossExtra || ''}" placeholder="0,00"></label><label>Motivo<input type="text" id="rr" value="${esc(x.lossReason)}" placeholder="ex.: produto danificado na devolução"></label></div>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="dorefund" data-id="${x.id}">Confirmar estorno</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
+  }
+  if (m.type === 'delete') return dlg('Excluir venda manual', `<div class="stack"><p style="margin:0">Excluir esta venda registrada à mão? Isso a remove da planilha e não pode ser desfeito.</p><div style="display:flex;gap:8px"><button class="btn pri" data-act="dodelete" data-id="${m.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
+  if (m.type === 'manual') {
+    const x = m.id ? E.find(v => v.id === m.id) : null, p0 = x ? x.p : S.products[0];
+    return dlg(x ? 'Editar venda manual' : 'Registrar venda manual', `<div class="stack"><div class="form">
+      <label>Data<input type="date" id="md" value="${x ? x.day : TODAY}"></label><label>Hora<input type="time" id="mt" value="${x ? x.ts : '12:00'}"></label>
+      <label>Produto<select id="mp">${S.products.filter(p => !p.archived).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Quantidade<input type="number" id="mq" min="1" step="1" value="${x ? x.units : 1}"></label>
+      <label>Preço unitário (R$)<input type="number" id="mpr" min="0" step="0.01" value="${x ? x.price : (p0 ? '' : '')}"></label>
+      <label>Comissão ML (%)<input type="number" id="mfp" min="0" step="0.1" value="${x ? r2(safeDiv(x.fee, x.rev) * 100) : 12}"></label>
+      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0"></label>
+      <label>Frete pago (R$)<input type="number" id="msh" min="0" step="0.01" value="${x ? x.shf : 0}"></label>
+      <label>Receita de envio (R$)<input type="number" id="msr" min="0" step="0.01" value="${x ? x.shr : 0}"></label></div>
+      <label class="hint" style="display:flex;flex-direction:column;gap:4px">Observação<input type="text" id="mn" value="${x ? esc(x.note) : ''}"></label>
+      <div class="res" id="mprev"></div>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="savemanual" data-id="${x ? x.id : ''}">${x ? 'Salvar alterações' : 'Registrar venda'}</button><button class="btn" data-act="closemodal">Cancelar</button></div></div>`, true);
+  }
+  if (m.type === 'move') {
+    const p = PBY[m.pid]; if (!p) return '';
+    const s = stockOf(p);
+    return dlg('Movimento de estoque · ' + esc(p.name), `<div class="stack"><div class="hint">Saldo atual: <b>${int(s.stock)} un.</b> · CMV ${brl(p.cost)}</div>
+      <div class="pills" id="mvtype">${[['compra', 'Compra'], ['contagem', 'Contagem (inventário)'], ['perda', 'Perda / avaria'], ['devolucao', 'Devolução ao estoque'], ['ajuste', 'Ajuste manual']].map(([k, l]) => `<button data-act="mvt" data-k="${k}" class="${(m.kind || 'compra') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="form"><label>Data<input type="date" id="vd" value="${TODAY}"></label>
+      <label>${(m.kind || 'compra') === 'contagem' ? 'Quantidade contada agora' : (m.kind === 'ajuste' ? 'Quantidade (+ entra, − sai)' : 'Quantidade')}<input type="number" id="vq" step="1" ${(m.kind || 'compra') === 'ajuste' ? '' : 'min="0"'}></label>
+      ${(m.kind || 'compra') === 'compra' ? `<label>Custo unitário (R$)<input type="number" id="vc" min="0" step="0.01" value="${p.cost || ''}"></label>` : ''}
+      <label>Observação<input type="text" id="vn" placeholder="${(m.kind || 'compra') === 'compra' ? 'ex.: fornecedor, nota fiscal' : ''}"></label></div>
+      ${(m.kind || 'compra') === 'contagem' ? '<p class="hint" style="margin:0">O painel lança a diferença entre a contagem e o saldo atual como ajuste, e o Kardex guarda o registro.</p>' : ''}
+      ${(m.kind || 'compra') === 'compra' ? '<label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="vu" checked> atualizar o CMV do produto para este custo</label>' : ''}
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="savemove" data-id="${p.id}">Registrar</button><button class="btn" data-act="closemodal">Cancelar</button></div></div>`);
+  }
+  return '';
+}
+function manualPreview() {
+  const g = id => { const e = document.getElementById(id); return e ? Number(e.value) || 0 : 0; };
+  const p = PBY[(document.getElementById('mp') || {}).value]; if (!p) return;
+  const q = g('mq'), rev = q * g('mpr'), fee = rev * g('mfp') / 100 + g('mfx'), tot = rev - fee - g('msh') + g('msr'), cmv = p.cost * q, tx = rev * S.cfg.tax / 100, pf = tot - cmv - tx;
+  const el = document.getElementById('mprev'); if (!el) return;
+  el.innerHTML = `<div><span>Receita</span><b>${brl(rev)}</b></div><div><span>(−) Tarifas e frete (+ receita de envio)</span><b class="neg">${brl(tot - rev)}</b></div><div><span>= A receber</span><b>${brl(tot)}</b></div><div><span>(−) CMV ${brl(cmv)} · imposto ${brl(tx)}</span><b class="neg">${brl(-(cmv + tx))}</b></div><div><span><b>= Lucro</b></span><b class="${pf < 0 ? 'neg' : 'pos'}">${brl(pf)}</b></div>`;
+}

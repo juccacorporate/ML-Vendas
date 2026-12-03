@@ -1,0 +1,1499 @@
+<title>Painel ML</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: menu lateral fixo + área central com filtro de período no topo. Identidade escura e neutra, cartões de borda fina, acento violeta. */
+:root{
+  --bg:#0c0d0f; --surface:#131417; --surface-2:#1a1b1f; --line:#24262b; --line-2:#30333a;
+  --fg:#eceef1; --fg-2:#a3a7b0; --fg-3:#6d727e;
+  --accent:#8f84f5; --accent-soft:rgba(143,132,245,.30); --accent-ink:#0c0d0f; --blue:#5b8def;
+  --good:#3ecf8e; --good-bg:rgba(62,207,142,.13); --bad:#f2626f; --bad-bg:rgba(242,98,111,.13); --warn:#e8ae45; --warn-bg:rgba(232,174,69,.13);
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f0f1f5; --line:#e3e5ea; --line-2:#d2d5dc;
+  --fg:#14161b; --fg-2:#4f5463; --fg-3:#838896;
+  --accent:#5a4de0; --accent-soft:rgba(90,77,224,.22); --accent-ink:#ffffff; --blue:#2f6fe0;
+  --good:#0f8f58; --good-bg:rgba(15,143,88,.11); --bad:#d3374a; --bad-bg:rgba(211,55,74,.10); --warn:#a96d08; --warn-bg:rgba(169,109,8,.12);
+  --shadow:0 1px 2px rgba(20,22,27,.05); color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#f3f4f7; --surface:#ffffff; --surface-2:#f0f1f5; --line:#e3e5ea; --line-2:#d2d5dc;
+  --fg:#14161b; --fg-2:#4f5463; --fg-3:#838896;
+  --accent:#5a4de0; --accent-soft:rgba(90,77,224,.22); --accent-ink:#ffffff; --blue:#2f6fe0;
+  --good:#0f8f58; --good-bg:rgba(15,143,88,.11); --bad:#d3374a; --bad-bg:rgba(211,55,74,.10); --warn:#a96d08; --warn-bg:rgba(169,109,8,.12);
+  --shadow:0 1px 2px rgba(20,22,27,.05); color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100%}
+/* menu lateral */
+.side{position:sticky;top:0;height:100vh;padding:18px 14px;display:flex;flex-direction:column;gap:18px;border-right:1px solid var(--line);background:var(--bg);overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px;font-weight:650;font-size:17px;letter-spacing:-.01em}
+.brand i{width:26px;height:26px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink)}
+.grp{display:flex;flex-direction:column;gap:2px}
+.grp h6{margin:0 8px 6px;font-size:11px;font-weight:500;color:var(--fg-3);text-transform:uppercase;letter-spacing:.07em}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--fg-2);text-decoration:none;font-weight:500;border:1px solid transparent}
+.nav svg{flex:none;opacity:.9}
+.nav:hover{background:var(--surface);color:var(--fg)}
+.nav.on{background:var(--surface-2);color:var(--fg);border-color:var(--line)}
+.nav .badge{margin-left:auto;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--bad-bg);color:var(--bad);font-weight:600}
+.base{margin-top:auto;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--fg-2)}
+.base b{color:var(--fg);font-size:13px}
+.bar{height:5px;border-radius:9px;background:var(--surface-2);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:9px}
+/* topo */
+.main{min-width:0;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--bg);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.top h1{margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:9px;margin-right:auto}
+.search{display:flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface);min-width:230px;color:var(--fg-3)}
+.search input{background:none;border:0;outline:0;width:100%;color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--line-2);background:var(--surface-2)}
+.btn.pri{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.btn.pri:hover{opacity:.9}
+.btn.sm{padding:4px 9px;font-size:12px;border-radius:8px}
+.seg{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--surface);gap:2px}
+.seg button{border:0;background:none;padding:5px 11px;border-radius:8px;color:var(--fg-2);font-weight:500;white-space:nowrap}
+.seg button.on{background:var(--surface-2);color:var(--fg);box-shadow:0 0 0 1px var(--line-2) inset}
+.dates{display:none;align-items:center;gap:6px}
+.dates.show{display:flex}
+input[type=date],input[type=number],input[type=text],select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 9px;color:var(--fg);min-width:0}
+input[type=number]{width:100%}
+.page{padding:20px 24px 48px;display:flex;flex-direction:column;gap:16px;max-width:1500px;width:100%}
+/* cartões */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0}
+.card>header{display:flex;align-items:center;gap:10px;padding:14px 18px 0;flex-wrap:wrap}
+.card>header h3{margin:0;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;margin-right:auto}
+.card>header h3 svg{color:var(--fg-3)}
+.card .body{padding:14px 18px 18px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.g21{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+.g11{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.kpi{padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.kpi .l{display:flex;align-items:center;gap:7px;color:var(--fg-2);font-size:12.5px}
+.kpi .l svg{color:var(--fg-3)}
+.kpi .v{font-size:23px;font-weight:650;letter-spacing:-.02em}
+.kpi .s{font-size:12px;color:var(--fg-3);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.d{font-weight:600;font-size:12px}
+.up{color:var(--good)}.dn{color:var(--bad)}.wn{color:var(--warn)}
+.kpi.loss .v{color:var(--bad)}
+.hint{font-size:12px;color:var(--fg-3)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:550;white-space:nowrap;background:var(--surface-2);color:var(--fg-2)}
+.chip.good{background:var(--good-bg);color:var(--good)}
+.chip.bad{background:var(--bad-bg);color:var(--bad)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.acc{background:var(--accent-soft);color:var(--fg)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:2px 0 14px}
+.stats div{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.stats small{display:block;color:var(--fg-3);font-size:11.5px}
+.stats b{font-size:15px;font-weight:620}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--fg-2);margin-bottom:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.chart{width:100%;min-height:80px;position:relative}
+.chart svg{display:block;max-width:100%}
+.chart text{fill:var(--fg-3);font-size:11px;font-family:var(--font)}
+.chart .gl{stroke:var(--line)}
+.tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface-2);border:1px solid var(--line-2);border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.5;box-shadow:0 8px 30px rgba(0,0,0,.35);white-space:pre;display:none;color:var(--fg)}
+/* tabelas */
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{position:sticky;top:0;text-align:left;font-weight:500;color:var(--fg-3);padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12px;background:var(--surface)}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:hover td{background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+.r{text-align:right}
+td.r,th.r{font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{font-weight:620;border-bottom:0;background:var(--surface-2)}
+.trunc{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg-2)}
+tr.loss td{background:var(--bad-bg)}
+tr.pick{cursor:pointer}
+tr.pick.on td{background:var(--accent-soft)}
+td .rk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--surface-2);font-size:11px;color:var(--fg-2);margin-right:8px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+.rank{display:flex;flex-direction:column;gap:11px}
+.rank .row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center}
+.rank .nm{display:flex;justify-content:space-between;gap:10px}
+.rank .nm span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank .bar{margin-top:5px;height:6px}
+.empty{padding:30px;text-align:center;color:var(--fg-3)}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:11px;background:var(--warn-bg);color:var(--fg);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent)}
+.alert svg{color:var(--warn);flex:none;margin-top:1px}
+.alert.bad{background:var(--bad-bg);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.alert.bad svg{color:var(--bad)}
+.alert.ok{background:var(--good-bg);border-color:color-mix(in srgb,var(--good) 35%,transparent)}
+.alert.ok svg{color:var(--good)}
+.donutw{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.donutw ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;flex:1;min-width:150px}
+.donutw li{display:flex;justify-content:space-between;gap:10px}
+.donutw li i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px}
+/* grupos do histórico */
+.day{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.day>button{display:grid;grid-template-columns:minmax(150px,1.2fr) repeat(4,minmax(80px,1fr)) 24px;gap:10px;align-items:center;width:100%;text-align:left;padding:11px 14px;border:0;background:var(--surface)}
+.day>button:hover{background:var(--surface-2)}
+.day small{display:block;color:var(--fg-3);font-size:11px}
+.day .tw{border-top:1px solid var(--line)}
+.stack{display:flex;flex-direction:column;gap:10px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--fg-2)}
+.drop{border:1.5px dashed var(--line-2);border-radius:14px;padding:26px;text-align:center;color:var(--fg-2);display:flex;flex-direction:column;gap:8px;align-items:center;background:var(--surface)}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pills button{padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--surface-2);font-size:12px;color:var(--fg-2)}
+.pills button.on{border-color:var(--accent);color:var(--fg);background:var(--accent-soft)}
+.res{display:flex;flex-direction:column;gap:6px;font-variant-numeric:tabular-nums}
+.res div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+.res div:last-child{border-bottom:0}
+.big{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.small-in{width:92px}
+.link{background:none;border:0;color:var(--accent);padding:0;text-decoration:underline;text-underline-offset:3px}
+@media (max-width:1100px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}.g21,.g11{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{position:static;height:auto;flex-direction:row;align-items:center;padding:10px max(16px,env(safe-area-inset-left,0px));gap:10px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .side .grp h6,.base{display:none}.grp{flex-direction:row}.brand{padding:0}.brand span{display:none}.nav{white-space:nowrap}
+  .top,.page{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .top{position:static}
+  .search{min-width:0;flex:1 1 100%}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .day>button{grid-template-columns:1fr 1fr 24px}.day>button .hide-s{display:none}
+}
+@media (max-width:520px){.grid4{grid-template-columns:minmax(0,1fr)}}
+.ov{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
+.dlg{width:100%;background:var(--surface);border:1px solid var(--line-2);border-radius:16px;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface)}
+.db{padding:16px 18px 20px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:90;background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:99px;font-weight:550;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+textarea{max-width:100%}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="app">
+  <aside class="side" id="side"></aside>
+  <div class="main">
+    <div class="top" id="top"></div>
+    <main class="page" id="page"></main>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+<div id="modal"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const RAW = null;
+const APPS_SCRIPT = "/**\n * Painel ML — banco de dados no Google Sheets (Apps Script, Web App).\n *\n * Como usar (o painel mostra estes passos na tela \"Planilha\"):\n *  1. Crie uma planilha nova no Google Sheets (ex.: \"Painel ML - Banco de dados\").\n *  2. Extensões > Apps Script. Apague o código que vier e cole ESTE arquivo inteiro.\n *  3. Troque o valor de TOKEN logo abaixo pela senha de conexão (o painel gera uma para você).\n *  4. Implantar > Nova implantação > tipo \"App da Web\" > Executar como: Eu > Quem pode acessar: Qualquer pessoa.\n *  5. Copie a URL que termina em /exec e cole no painel.\n *\n * Segurança: toda chamada precisa do TOKEN. Sem ele (ou com TOKEN não configurado) nada é lido nem gravado.\n * Proteção de dados: as gravações são por operação (inserir/atualizar/apagar linhas). Nunca existe um\n * \"regravar tudo\", então uma falha de rede ou um app desatualizado não apaga a planilha.\n */\nvar TOKEN = '__TOKEN__';\nvar VERSION = 1;\n\nvar TABLES = {\n  Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],\n  Produtos: ['id', 'key', 'name', 'cost', 'stock', 'min', 'every', 'lead', 'cover', 'listings', 'archived', 'updatedAt'],\n  Movimentos: ['id', 'pid', 'date', 'type', 'qty', 'cost', 'note', 'updatedAt'],\n  Confirmacoes: ['id', 'kind', 'at'],\n  Config: ['key', 'value', 'updatedAt'],\n  Importacoes: ['at', 'file', 'novas', 'atualizadas', 'linhas']\n};\nvar KEYS = { Vendas: 'id', Produtos: 'id', Movimentos: 'id', Confirmacoes: 'id', Config: 'key', Importacoes: 'at' };\nvar TEXT_COLS = { id: 1, day: 1, ts: 1, st: 1, sku: 1, lid: 1, title: 1, uf: 1, env: 1, key: 1, name: 1, listings: 1, date: 1, type: 1, note: 1, pid: 1, kind: 1, at: 1, file: 1, value: 1, lossReason: 1, updatedAt: 1 };\nvar MAX_OPS = 60;\n\nfunction doGet(e) {\n  return respond_(e && e.parameter ? e.parameter : {}, null);\n}\n\nfunction doPost(e) {\n  var body = {};\n  try {\n    body = JSON.parse(e.postData.contents);\n  } catch (err) {\n    return out_({ ok: false, code: 'json', error: 'Corpo da requisição não é um JSON válido.' });\n  }\n  return respond_(e.parameter || {}, body);\n}\n\nfunction out_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction respond_(query, body) {\n  try {\n    var p = body || query;\n    if (!TOKEN || TOKEN === '__TOKEN__') {\n      return out_({ ok: false, code: 'sem_token', error: 'O TOKEN ainda não foi configurado no script. Troque __TOKEN__ pelo token que o painel gerou e implante uma Nova versão.' });\n    }\n    if (String(p.token || '') !== TOKEN) {\n      return out_({ ok: false, code: 'token', error: 'Token inválido. Confira se o token do painel é o mesmo do script.' });\n    }\n    var action = String(p.action || (body ? 'write' : 'read'));\n    if (action === 'ping') return out_({ ok: true, version: VERSION, rev: getRev_(), tables: Object.keys(TABLES) });\n    if (action === 'rev') return out_({ ok: true, rev: getRev_() });\n    if (action === 'read') return out_(readAll_());\n    if (action === 'write') return out_(write_(p.ops));\n    if (action === 'selftest') return out_(selftest_());\n    return out_({ ok: false, code: 'acao', error: 'Ação desconhecida: ' + action });\n  } catch (err) {\n    return out_({ ok: false, code: 'erro', error: String(err && err.message ? err.message : err) });\n  }\n}\n\n/* ---------- planilha ---------- */\n\nfunction ss_() {\n  return SpreadsheetApp.getActiveSpreadsheet();\n}\n\nfunction sheet_(name) {\n  var ss = ss_();\n  var cols = TABLES[name];\n  var sh = ss.getSheetByName(name);\n  if (!sh) {\n    sh = ss.insertSheet(name);\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    sh.setFrozenRows(1);\n    sh.getRange(1, 1, 1, cols.length).setFontWeight('bold');\n  }\n  // Evolução: se faltarem colunas no cabeçalho, acrescenta à direita (nunca remove nem reordena).\n  var lastCol = Math.max(sh.getLastColumn(), 1);\n  var head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);\n  var missing = cols.filter(function (c) { return head.indexOf(c) === -1; });\n  if (head.join('') === '') {\n    sh.getRange(1, 1, 1, cols.length).setValues([cols]);\n    head = cols.slice();\n  } else if (missing.length) {\n    sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]);\n    head = head.concat(missing);\n  }\n  // Colunas de texto (IDs de 16 dígitos, datas) não podem ser convertidas pelo Sheets.\n  for (var i = 0; i < head.length; i++) {\n    if (TEXT_COLS[head[i]]) {\n      var r = sh.getRange(2, i + 1, Math.max(sh.getMaxRows() - 1, 1), 1);\n      if (r.getNumberFormat() !== '@') r.setNumberFormat('@');\n    }\n  }\n  return { sh: sh, head: head };\n}\n\nfunction cell_(v) {\n  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');\n  return v;\n}\n\nfunction readTable_(name) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (last < 2) return [];\n  var vals = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var out = [];\n  for (var r = 0; r < vals.length; r++) {\n    if (String(vals[r][ki]) === '') continue;\n    var o = {};\n    for (var c = 0; c < s.head.length; c++) o[s.head[c]] = cell_(vals[r][c]);\n    out.push(o);\n  }\n  return out;\n}\n\nfunction readAll_() {\n  var tables = {};\n  Object.keys(TABLES).forEach(function (n) { tables[n] = readTable_(n); });\n  return { ok: true, version: VERSION, rev: getRev_(), serverTime: new Date().toISOString(), tables: tables };\n}\n\nfunction getRev_() {\n  var v = PropertiesService.getScriptProperties().getProperty('rev');\n  return v ? Number(v) : 0;\n}\n\nfunction bumpRev_() {\n  var props = PropertiesService.getScriptProperties();\n  var n = (Number(props.getProperty('rev')) || 0) + 1;\n  props.setProperty('rev', String(n));\n  return n;\n}\n\n/* ---------- gravação ---------- */\n\nfunction write_(ops) {\n  if (!Array.isArray(ops) || !ops.length) return { ok: false, code: 'ops', error: 'Nenhuma operação enviada.' };\n  if (ops.length > MAX_OPS) return { ok: false, code: 'ops', error: 'Operações demais em uma chamada (máx. ' + MAX_OPS + ').' };\n  for (var i = 0; i < ops.length; i++) {\n    var op = ops[i];\n    if (!op || !TABLES[op.t]) return { ok: false, code: 'tabela', error: 'Tabela desconhecida: ' + (op && op.t) };\n    if (['upsert', 'delete', 'replace', 'set'].indexOf(op.op) === -1) return { ok: false, code: 'op', error: 'Operação desconhecida: ' + op.op };\n  }\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(28000)) return { ok: false, code: 'ocupado', error: 'A planilha está ocupada com outra gravação. Tente de novo em instantes.' };\n  try {\n    var applied = 0;\n    var now = new Date().toISOString();\n    for (var k = 0; k < ops.length; k++) {\n      var o = ops[k];\n      if (o.op === 'upsert') applied += upsert_(o.t, o.rows || [], now);\n      else if (o.op === 'delete') applied += remove_(o.t, o.keys || []);\n      else if (o.op === 'replace') applied += replace_(o.t, o.rows || [], !!o.force, now);\n      else if (o.op === 'set') applied += setConfig_(o.kv || {}, now);\n    }\n    SpreadsheetApp.flush();\n    return { ok: true, applied: applied, rev: bumpRev_() };\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction toRow_(head, obj, base) {\n  var row = base ? base.slice() : new Array(head.length).fill('');\n  for (var c = 0; c < head.length; c++) {\n    if (Object.prototype.hasOwnProperty.call(obj, head[c])) {\n      var v = obj[head[c]];\n      row[c] = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : v);\n    }\n  }\n  return row;\n}\n\nfunction upsert_(name, rows, now) {\n  if (!rows.length) return 0;\n  var s = sheet_(name);\n  var key = KEYS[name];\n  var ki = s.head.indexOf(key);\n  var ui = s.head.indexOf('updatedAt');\n  var last = s.sh.getLastRow();\n  var data = last >= 2 ? s.sh.getRange(2, 1, last - 1, s.head.length).getValues() : [];\n  var index = {};\n  for (var r = 0; r < data.length; r++) index[String(data[r][ki])] = r;\n  var appended = [];\n  var dirty = false;\n  rows.forEach(function (obj) {\n    var k = String(obj[key] === undefined || obj[key] === null ? '' : obj[key]);\n    if (!k) return;\n    if (Object.prototype.hasOwnProperty.call(index, k)) {\n      var row = toRow_(s.head, obj, data[index[k]]);\n      if (ui >= 0) row[ui] = now;\n      data[index[k]] = row;\n      dirty = true;\n    } else {\n      var nr = toRow_(s.head, obj, null);\n      if (ui >= 0) nr[ui] = now;\n      index[k] = data.length + appended.length;\n      appended.push(nr);\n    }\n  });\n  if (dirty && data.length) s.sh.getRange(2, 1, data.length, s.head.length).setValues(data);\n  if (appended.length) {\n    var start = Math.max(s.sh.getLastRow(), 1) + 1;\n    s.sh.getRange(start, 1, appended.length, s.head.length).setValues(appended);\n  }\n  return rows.length;\n}\n\nfunction remove_(name, keys) {\n  if (!keys.length) return 0;\n  var s = sheet_(name);\n  var ki = s.head.indexOf(KEYS[name]);\n  var last = s.sh.getLastRow();\n  if (last < 2) return 0;\n  var data = s.sh.getRange(2, 1, last - 1, s.head.length).getValues();\n  var drop = {};\n  keys.forEach(function (k) { drop[String(k)] = 1; });\n  var keep = data.filter(function (row) { return !drop[String(row[ki])]; });\n  var removed = data.length - keep.length;\n  if (removed > 0) {\n    s.sh.getRange(2, 1, data.length, s.head.length).clearContent();\n    if (keep.length) s.sh.getRange(2, 1, keep.length, s.head.length).setValues(keep);\n  }\n  return removed;\n}\n\nfunction replace_(name, rows, force, now) {\n  var s = sheet_(name);\n  var last = s.sh.getLastRow();\n  if (!rows.length && last >= 2 && !force) {\n    throw new Error('Recusado: substituir \"' + name + '\" por uma lista vazia apagaria os dados. Use force para confirmar.');\n  }\n  if (last >= 2) s.sh.getRange(2, 1, last - 1, s.head.length).clearContent();\n  if (!rows.length) return 0;\n  var ui = s.head.indexOf('updatedAt');\n  var out = rows.map(function (o) { var r = toRow_(s.head, o, null); if (ui >= 0) r[ui] = now; return r; });\n  s.sh.getRange(2, 1, out.length, s.head.length).setValues(out);\n  return out.length;\n}\n\nfunction setConfig_(kv, now) {\n  var rows = Object.keys(kv).map(function (k) { return { key: k, value: typeof kv[k] === 'object' ? JSON.stringify(kv[k]) : String(kv[k]) }; });\n  return upsert_('Config', rows, now);\n}\n\n/* ---------- autoteste (botão \"Testar conexão\" do painel) ---------- */\n\nfunction selftest_() {\n  var id = '_selftest';\n  var w1 = write_([{ t: 'Config', op: 'set', kv: { _selftest: 'ok-' + Date.now() } }]);\n  if (!w1.ok) return w1;\n  var found = readTable_('Config').filter(function (r) { return r.key === id; });\n  var w2 = write_([{ t: 'Config', op: 'delete', keys: [id] }]);\n  return { ok: !!found.length && w2.ok, wrote: w1.ok, read: found.length === 1, deleted: w2.ok, rev: getRev_() };\n}\n";
+const SEED = null;
+
+/* ====================== utilidades ====================== */
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf2=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const nf0=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0});
+const brl=v=>(v<-0.004?'-':'')+'R$ '+nf2.format(Math.abs(v||0));
+const brl0=v=>(v<-0.5?'-':'')+'R$ '+nf0.format(Math.abs(v||0));
+const int=v=>nf0.format(v||0);
+const pc=v=>v==null||!isFinite(v)?'—':nf2.format(v*100)+'%';
+const safeDiv=(a,b)=>b?a/b:0;
+const norm=s=>String(s==null?'':s).normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const pad=n=>String(n).padStart(2,'0');
+const dkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const dparse=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const dadd=(k,n)=>{const d=dparse(k);d.setDate(d.getDate()+n);return dkey(d)};
+const ddiff=(a,b)=>Math.round((dparse(a)-dparse(b))/864e5); // a - b em dias
+const dbr=k=>k?k.slice(8,10)+'/'+k.slice(5,7):'';
+const dbry=k=>k?k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4):'';
+const WD=['dom','seg','ter','qua','qui','sex','sáb'];
+const wd=k=>WD[dparse(k).getDay()];
+const TODAY=dkey(new Date());
+const sum=(a,f)=>a.reduce((s,x)=>s+(f(x)||0),0);
+const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const uid=()=>'p-'+Math.random().toString(36).slice(2,8);
+
+const IC={
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  tag:'<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  up:'<path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  calc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  cash:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  trend:'<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  warn:'<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.01"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+  pie:'<path d="M12 3v9h9a9 9 0 1 1-9-9z"/>',
+  ship:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>'
+};
+const ico=(n,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||''}</svg>`;
+
+/* ====================== leitura da planilha do ML ====================== */
+const MESES={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+function parseDate(v){
+  if(v==null||v==='')return null;
+  if(typeof v==='number'&&v>20000){const d=new Date(Math.round((v-25569)*864e5));return {day:d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate()),ts:''};}
+  if(v instanceof Date)return {day:dkey(v),ts:''};
+  const s=norm(v);
+  let m=s.match(/(\d{1,2}) de ([a-z]+) de (\d{4})(?: (\d{1,2}):(\d{2}))?/);
+  if(m&&MESES[m[2]])return {day:m[3]+'-'+pad(MESES[m[2]])+'-'+pad(+m[1]),ts:m[4]?pad(+m[4])+':'+m[5]:''};
+  m=s.match(/(\d{4})-(\d{2})-(\d{2})(?:[ t](\d{2}):(\d{2}))?/);
+  if(m)return {day:m[1]+'-'+m[2]+'-'+m[3],ts:m[4]?m[4]+':'+m[5]:''};
+  m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{2}))?/);
+  if(m)return {day:m[3]+'-'+pad(+m[2])+'-'+pad(+m[1]),ts:m[4]?pad(+m[4])+':'+m[5]:''};
+  return null;
+}
+function num(v){
+  if(typeof v==='number')return isFinite(v)?v:0;
+  let s=String(v==null?'':v).replace(/[^\d,.\-]/g,'');
+  if(!s)return 0;
+  if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');
+  const x=parseFloat(s);return isFinite(x)?x:0;
+}
+const r2=x=>Math.round(x*100)/100;
+function parseMatrix(m){
+  const h=m.findIndex((r,i)=>i<15&&(r||[]).some(c=>/^n.{0,3} de venda/.test(norm(c))));
+  if(h<0)throw new Error('Não encontrei a coluna "N.º de venda". Esta planilha parece não ser o relatório de vendas do Mercado Livre.');
+  const H=m[h].map(norm);
+  const ix=(n)=>H.findIndex(x=>x===n||x.startsWith(n));
+  const c={id:ix('n.'),data:ix('data de venda'),st:H.indexOf('estado'),desc:ix('descricao do status'),un:H.indexOf('unidades'),
+    rev:ix('receita por produtos'),sur:ix('receita por acrescimo'),inst:ix('taxa de parcelamento'),fee:ix('tarifa de venda'),
+    shr:ix('receita por envio'),shf:ix('tarifas de envio'),sh2:ix('custo de envio com base'),sh3:ix('custo por diferencas'),
+    disc:ix('descontos e bonus'),ref:ix('cancelamentos e reembolsos'),tot:ix('total (brl)'),sku:H.indexOf('sku'),lid:ix('# de anuncio'),
+    tit:ix('titulo do anuncio'),pr:ix('preco unitario'),uf:H.lastIndexOf('estado'),env:ix('forma de entrega'),ads:ix('venda por publicidade'),clm:ix('reclamacao aberta')};
+  c.id=H.findIndex(x=>/^n.{0,3} de venda/.test(x));
+  const miss=['id','data','st','un','rev','fee','tot'].filter(k=>c[k]<0);
+  if(miss.length)throw new Error('Colunas obrigatórias ausentes: '+miss.join(', '));
+  const g=(r,k)=>c[k]>=0?r[c[k]]:'';
+  const raw=[];
+  for(const r of m.slice(h+1)){
+    const id=String(g(r,'id')).replace(/\D/g,'');
+    if(id.length<8)continue;
+    const dt=parseDate(g(r,'data'));if(!dt)continue;
+    raw.push({id,day:dt.day,ts:dt.ts,st:String(g(r,'st')||'').trim(),units:num(g(r,'un')),rev:num(g(r,'rev')),sur:num(g(r,'sur')),inst:num(g(r,'inst')),
+      fee:Math.abs(num(g(r,'fee'))),shr:Math.abs(num(g(r,'shr'))),shf:Math.abs(num(g(r,'shf')))+Math.abs(num(g(r,'sh2')))+Math.abs(num(g(r,'sh3'))),
+      disc:num(g(r,'disc')),ref:num(g(r,'ref')),tot:num(g(r,'tot')),sku:String(g(r,'sku')||'').trim(),lid:String(g(r,'lid')||'').trim(),
+      title:String(g(r,'tit')||'').replace(/\s+/g,' ').trim(),price:num(g(r,'pr')),uf:String(g(r,'uf')||'').trim(),env:String(g(r,'env')||'').trim(),
+      ads:/^sim/i.test(String(g(r,'ads')).trim())?1:0,clm:/^sim/i.test(String(g(r,'clm')).trim())?1:0,pack:0});
+  }
+  // pacotes com vários produtos: a linha-cabeçalho traz o dinheiro e as linhas seguintes trazem os itens
+  const out=[];let packs=0;
+  for(let i=0;i<raw.length;i++){
+    const x=raw[i];const pm=norm(x.st).match(/^pacote de (\d+) produtos/);
+    if(pm&&!x.lid&&!x.units){
+      const n=+pm[1];const kids=[];
+      for(let j=i+1;j<raw.length&&kids.length<n;j++){const k=raw[j];if(k.lid&&!k.rev&&!k.tot&&k.day===x.day)kids.push(k);else break}
+      if(kids.length===n&&n>0){
+        const w=kids.map(k=>(k.price||0)*(k.units||1));const sw=sum(w,v=>v)||kids.length;
+        kids.forEach((k,q)=>{const f=(sum(w,v=>v)?w[q]:1)/sw;
+          k.rev=r2(x.rev*f);k.sur=r2(x.sur*f);k.inst=r2(x.inst*f);k.fee=r2(x.fee*f);k.shr=r2(x.shr*f);k.shf=r2(x.shf*f);k.disc=r2(x.disc*f);k.ref=r2(x.ref*f);k.tot=r2(x.tot*f);k.pack=1;k.env=k.env||x.env;k.uf=k.uf||x.uf;});
+        out.push(...kids);packs++;i+=n;continue;
+      }
+    }
+    out.push(x);
+  }
+  out.packs=packs;
+  return out;
+}
+
+/* ====================== estado, cache local e banco de dados (Google Sheets) ====================== */
+const DEMO = RAW != null; // build de demonstração: dados de exemplo embutidos e sem planilha
+const CACHE_KEY = DEMO ? 'pml.demo.v2' : 'pml.cache.v2';
+const NUMF = ['units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'price', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra'];
+const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'lossReason', 'note'];
+const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [] });
+let S = {
+  lines: [], products: [], moves: [], ok: {}, recv: {}, cfg: defaultCfg(), importedAt: null, source: '',
+  ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '',
+    open: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia' }
+};
+const PERSIST_UI = ['route', 'period', 'from', 'to', 'margin', 'metric', 'chart', 'vstatus', 'srt', 'showArch'];
+
+/* ---------- normalização de linhas vindas da planilha ---------- */
+function rowToLine(r) {
+  const o = {};
+  STRF.forEach(k => { o[k] = r[k] == null ? '' : String(r[k]); });
+  NUMF.forEach(k => { const n = typeof r[k] === 'number' ? r[k] : parseFloat(String(r[k] == null ? '' : r[k]).replace(',', '.')); o[k] = isFinite(n) ? n : 0; });
+  return o;
+}
+const lineToRow = l => { const o = {}; STRF.concat(NUMF).forEach(k => { o[k] = l[k] == null ? (NUMF.includes(k) ? 0 : '') : l[k]; }); return o; };
+const numv = (v, d = 0) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : d; };
+function rowToProduct(r) {
+  return { id: String(r.id), key: String(r.key || ''), name: String(r.name || 'Produto'), cost: numv(r.cost), stock: numv(r.stock), min: numv(r.min, 5), every: numv(r.every),
+    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: numv(r.archived) ? 1 : 0 };
+}
+const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived ? 1 : 0 });
+const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || '') });
+function rowsToCfg(rows) {
+  const c = defaultCfg();
+  rows.forEach(({ key, value }) => {
+    if (['tax', 'capital', 'lead', 'cover', 'service', 'win'].includes(key)) c[key] = numv(value, c[key]);
+    else if (key === 'lossShip') c.lossShip = !(String(value) === '0' || String(value) === 'false');
+    else if (key === 'banned') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.banned = a.map(String); } catch (e) { /* ignora */ } }
+  });
+  return c;
+}
+const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned) });
+
+/* ---------- cache local (abre o painel na hora, mesmo sem internet) ---------- */
+function cacheSave() {
+  const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
+  lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
+    rev: Cloud.rev, loaded: Cloud.loaded, queue: Cloud.queue, cfgQ: Cloud.cfgQ });
+}
+function cacheLoad() {
+  const c = lsGet(CACHE_KEY, null);
+  if (!c || c.v !== 2) return false;
+  S.lines = c.lines || []; S.products = c.products || []; S.moves = c.moves || []; S.ok = c.ok || {}; S.recv = c.recv || {};
+  S.cfg = Object.assign(defaultCfg(), c.cfg || {}); S.importedAt = c.importedAt || null; S.source = c.source || '';
+  Object.assign(S.ui, c.ui || {});
+  Cloud.rev = c.rev || 0; Cloud.loaded = !!c.loaded; Cloud.queue = c.queue || {}; Cloud.cfgQ = c.cfgQ || {};
+  return true;
+}
+
+/* ---------- conexão com a planilha ---------- */
+const Cloud = {
+  conn: lsGet('pml.conn', { url: '', token: '' }), status: DEMO ? 'demo' : 'off', loaded: false, rev: 0, err: '', lastOk: null,
+  queue: {}, cfgQ: {}, busy: false, timer: null, retry: 0, poller: null, loading: false
+};
+const hasConn = () => !DEMO && !!Cloud.conn.token;
+const pendingCount = () => Object.keys(Cloud.queue).length + Object.keys(Cloud.cfgQ).length;
+
+async function api(action, body) {
+  const headers = { 'x-painel-token': Cloud.conn.token };
+  if (Cloud.conn.url) headers['x-painel-url'] = Cloud.conn.url;
+  let res;
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 58000);
+  try {
+    if (body) { headers['Content-Type'] = 'application/json'; res = await fetch('/api/painel', { method: 'POST', headers, body: JSON.stringify(body), signal: ctl.signal, cache: 'no-store' }); }
+    else res = await fetch('/api/painel?action=' + encodeURIComponent(action), { headers, signal: ctl.signal, cache: 'no-store' });
+  } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'A planilha demorou demais para responder.' : 'Sem conexão com o servidor do painel.'); }
+  finally { clearTimeout(to); }
+  let j = null; try { j = await res.json(); } catch (e) { /* corpo não-JSON */ }
+  if (!j) throw new Error('Resposta inesperada do servidor (HTTP ' + res.status + ').');
+  if (j.ok === false || !res.ok) { const er = new Error(j.error || 'Falha (HTTP ' + res.status + ').'); er.code = j.code; throw er; }
+  return j;
+}
+
+function setStatus(st, err) { Cloud.status = st; Cloud.err = err || ''; if (typeof renderStatus === 'function') renderStatus(); }
+
+async function cloudLoad(opts = {}) {
+  if (!hasConn() || Cloud.loading) return false;
+  Cloud.loading = true; setStatus('syncing');
+  try {
+    if (pendingCount() && Cloud.loaded) { await cloudFlush(true); if (pendingCount()) throw new Error('Há alterações ainda não salvas; tente de novo.'); }
+    const j = await api('read');
+    if (pendingCount() && !opts.force) throw new Error('Alterações novas durante a leitura; leitura descartada.');
+    const t = j.tables || {};
+    const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, cfg: rowsToCfg(t.Config || []) };
+    (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
+    const firstRead = !Cloud.loaded, extra = { lines: [], products: [], moves: [], conf: [] };
+    if (firstRead) { // primeira leitura neste navegador: o que só existe aqui é mantido e enviado (nunca descartado)
+      const has = (arr, id) => arr.some(x => x.id === id);
+      const ids = { lines: new Set(cl.lines.map(x => x.id)), products: new Set(cl.products.map(x => x.id)), moves: new Set(cl.moves.map(x => x.id)) };
+      S.lines.forEach(l => { if (!ids.lines.has(l.id)) { cl.lines.push(l); extra.lines.push(l); } });
+      S.products.forEach(p => { if (!ids.products.has(p.id)) { cl.products.push(p); extra.products.push(p); } });
+      S.moves.forEach(m => { if (!ids.moves.has(m.id)) { cl.moves.push(m); extra.moves.push(m); } });
+      Object.keys(S.ok).forEach(i => { if (!cl.ok[i]) { cl.ok[i] = 1; extra.conf.push([i, 'ok']); } });
+      Object.keys(S.recv).forEach(i => { if (!cl.recv[i]) { cl.recv[i] = 1; extra.conf.push([i, 'recv']); } });
+      if (!(t.Config || []).length) cl.cfg = S.cfg;
+    }
+    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.cfg = cl.cfg;
+    const imp = (t.Importacoes || []).slice(-1)[0];
+    S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));
+    Cloud.unsynced = extra.lines.length + extra.products.length + extra.moves.length + extra.conf.length;
+    Cloud.rev = j.rev || 0; Cloud.loaded = true; Cloud.lastOk = new Date(); Cloud.retry = 0;
+    if (firstRead) { extra.lines.forEach(pushLine); extra.products.forEach(pushProduct); extra.moves.forEach(pushMove); extra.conf.forEach(([i, k]) => pushConfirm(i, k, true)); if (!(t.Config || []).length) pushCfg(); }
+    setStatus(pendingCount() ? 'pending' : 'ok'); cacheSave();
+    return true;
+  } catch (e) { setStatus('error', e.message); return false; }
+  finally { Cloud.loading = false; }
+}
+
+/* ---------- fila de gravação (somente o que mudou; nunca "regravar tudo") ---------- */
+function qUp(t, key, row) { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; afterChange(); }
+function qDel(t, key) { Cloud.queue[t + '|' + key] = { t, op: 'delete', key }; afterChange(); }
+function qCfg(obj) { Object.assign(Cloud.cfgQ, obj); afterChange(); }
+const pushLine = l => qUp('Vendas', l.id, lineToRow(l));
+const pushProduct = p => qUp('Produtos', p.id, productToRow(p));
+const pushMove = m => qUp('Movimentos', m.id, m);
+const pushConfirm = (id, kind, on) => on ? qUp('Confirmacoes', id, { id, kind, at: new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
+const pushCfg = () => qCfg(cfgToKv(S.cfg));
+function afterChange() {
+  cacheSave();
+  if (!hasConn()) { renderStatus(); return; }
+  setStatus(Cloud.status === 'error' ? 'error' : 'pending', Cloud.err);
+  clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), 1500);
+}
+const CHUNK = 350;
+async function cloudFlush(force) {
+  if (!hasConn() || Cloud.busy) return;
+  if (!Cloud.loaded && !force) return; // nunca grava antes de ter lido a planilha ao menos uma vez
+  const entries = Object.entries(Cloud.queue);
+  const cfgKeys = Object.keys(Cloud.cfgQ);
+  if (!entries.length && !cfgKeys.length) { if (Cloud.status === 'pending') setStatus('ok'); return; }
+  Cloud.busy = true; setStatus('syncing');
+  try {
+    const by = {};
+    entries.forEach(([k, e]) => { const b = (by[e.t] = by[e.t] || { up: [], del: [] }); (e.op === 'upsert' ? b.up : b.del).push([k, e]); });
+    const ops = [], meta = []; // meta[i] = entradas da fila cobertas por ops[i]
+    Object.entries(by).forEach(([t, b]) => {
+      for (let i = 0; i < b.up.length; i += CHUNK) { const part = b.up.slice(i, i + CHUNK); ops.push({ t, op: 'upsert', rows: part.map(x => x[1].row) }); meta.push(part); }
+      for (let i = 0; i < b.del.length; i += 200) { const part = b.del.slice(i, i + 200); ops.push({ t, op: 'delete', keys: part.map(x => x[1].key) }); meta.push(part); }
+    });
+    const kv = {}; cfgKeys.forEach(k => { kv[k] = Cloud.cfgQ[k]; });
+    if (cfgKeys.length) { ops.push({ t: 'Config', op: 'set', kv }); meta.push(null); }
+    for (let i = 0; i < ops.length; i += 6) {
+      const j = await api('write', { ops: ops.slice(i, i + 6) });
+      Cloud.rev = j.rev || Cloud.rev;
+      for (let q = i; q < Math.min(i + 6, ops.length); q++) { // tira da fila só o que foi enviado e não mudou desde então
+        if (!meta[q]) { cfgKeys.forEach(k => { if (Cloud.cfgQ[k] === kv[k]) delete Cloud.cfgQ[k]; }); continue; }
+        meta[q].forEach(([k, e]) => { if (Cloud.queue[k] === e) delete Cloud.queue[k]; });
+      }
+      cacheSave();
+    }
+    Cloud.lastOk = new Date(); Cloud.retry = 0;
+    setStatus(pendingCount() ? 'pending' : 'ok');
+    if (pendingCount()) { clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), 800); }
+  } catch (e) {
+    setStatus('error', e.message); Cloud.retry = Math.min(Cloud.retry + 1, 5);
+    if (e.code !== 'token') { clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), Math.min(60000, 5000 * Math.pow(2, Cloud.retry))); }
+  } finally { Cloud.busy = false; }
+}
+function startPolling() {
+  clearInterval(Cloud.poller);
+  Cloud.poller = setInterval(async () => {
+    if (!hasConn() || !Cloud.loaded || Cloud.busy || Cloud.loading || pendingCount() || document.hidden) return;
+    try { const j = await api('rev'); if (j.rev !== Cloud.rev && !pendingCount()) { if (await cloudLoad()) render(true); } } catch (e) { /* tenta no próximo ciclo */ }
+  }, 45000);
+}
+
+/* ====================== produtos: vínculo entre anúncio e produto ====================== */
+const titleKey = t => norm(t).replace(/[^a-z0-9 .\-]/g, ' ').split(' ').filter(Boolean).slice(0, 4).join(' ');
+function shortName(t) { return t.replace(/\s+/g, ' ').split(' ').slice(0, 6).join(' '); }
+const NOLISTING = '(sem anúncio)';
+function ensureProducts() {
+  const byL = {}; S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; }));
+  const touched = new Set();
+  for (const l of S.lines) {
+    const lid = l.lid || NOLISTING;
+    if (byL[lid]) continue;
+    const k = titleKey(l.title);
+    let p = k && S.products.find(q => q.key && q.key === k);
+    if (!p) { p = { id: uid(), key: k, name: shortName(l.title || 'Produto sem título'), cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); }
+    p.listings.push(lid); byL[lid] = p; touched.add(p);
+  }
+  touched.forEach(p => { if (hasConn() && Cloud.loaded) pushProduct(p); });
+  return touched.size > 0;
+}
+
+/* ====================== cálculo (regras herdadas do painel atual) ====================== */
+const REFUND_RE = /cancelad|devolvid|devolucao (a caminho|finalizada|revisada)|reembols|nao entregue|pacote cancelado/;
+let E = [], PBY = {}, LBY = {};
+function compute() {
+  _stc = null;
+  if (ensureProducts() && !hasConn()) cacheSave();
+  PBY = {}; LBY = {}; S.products.forEach(p => { PBY[p.id] = p; p.listings.forEach(l => { LBY[l] = p; }); });
+  const tax = S.cfg.tax, banned = S.cfg.banned.map(norm).filter(Boolean);
+  const anchor = S.lines.reduce((m, l) => (l.day > m ? l.day : m), TODAY);
+  E = S.lines.filter(l => !banned.length || !banned.some(b => norm(l.title + ' ' + l.lid).includes(b))).map(l => {
+    const p = LBY[l.lid || NOLISTING] || null;
+    const cost = p ? p.cost : 0;
+    const st = norm(l.st);
+    const refunded = !!l.cancel || (REFUND_RE.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
+    const risk = !refunded && (l.clm || /reclamacao|mediacao|devolvemos|nao entregue/.test(st));
+    const cmv = refunded ? 0 : cost * l.units;
+    const taxv = refunded ? 0 : l.rev * tax / 100;
+    const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf));
+    let loss = 0;
+    if (refunded) loss = (S.cfg.lossShip ? l.shf : 0) + (l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0);
+    const profit = refunded ? -loss : l.tot - cmv - taxv;
+    const rel = dadd(l.day, 30);
+    const manual = !!S.ok[l.id] || !!S.recv[l.id];
+    const aged = ddiff(anchor, l.day) >= 30;
+    const bucket = refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
+    const left = Math.max(0, ddiff(rel, anchor));
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket,
+      noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
+  }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
+  E.anchor = anchor;
+  E.first = S.lines.reduce((m, l) => (!m || l.day < m ? l.day : m), '') || anchor;
+}
+function range() {
+  const u = S.ui, a = E.anchor;
+  if (u.period === 'hoje') return [a, a];
+  if (u.period === '7d') return [dadd(a, -6), a];
+  if (u.period === '30d') return [dadd(a, -29), a];
+  if (u.period === '90d') return [dadd(a, -89), a];
+  if (u.period === 'custom' && u.from && u.to) return u.from <= u.to ? [u.from, u.to] : [u.to, u.from];
+  return [E.first || a, a];
+}
+const inR = (x, r) => x.day >= r[0] && x.day <= r[1];
+function prevRange(r) { const n = ddiff(r[1], r[0]) + 1; return [dadd(r[0], -n), dadd(r[0], -1)]; }
+function agg(arr) {
+  const ok = arr.filter(x => !x.refunded);
+  const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shf - x.shr), outros: sum(ok, x => x.outros),
+    cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.tot),
+    real: sum(arr.filter(x => x.bucket === 'real'), x => x.profit), prev: sum(arr.filter(x => x.bucket === 'prev'), x => x.profit),
+    cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.tot), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.tot),
+    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
+  a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
+  a.ticket = safeDiv(a.rev, a.n); a.mc = a.cmv > 0 ? a.profit / a.cmv : null; a.mv = a.rev > 0 ? a.profit / a.rev : null;
+  return a;
+}
+const marg = x => (S.ui.margin === 'custo' ? x.mc : x.mv);
+
+/* ====================== estoque: saldo = base + movimentos − vendas ====================== */
+const MOVE_TYPES = { compra: 'Compra (entrada)', ajuste: 'Ajuste de inventário', perda: 'Perda / avaria', devolucao: 'Devolução ao estoque' };
+function stockOf(p) {
+  const L = E.filter(x => x.pid === p.id && !x.refunded), sold = sum(L, x => x.units);
+  const mv = S.moves.filter(m => m.pid === p.id);
+  const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), adj = sum(mv.filter(m => m.type !== 'compra'), m => m.qty);
+  const stock = p.stock + bought + adj - sold;
+  const a = E.anchor, last = dadd(a, -13), u14 = sum(L.filter(x => x.day >= last), x => x.units) / 14;
+  const buys = mv.filter(m => m.type === 'compra');
+  const lastBuy = buys.reduce((m, c) => (c.date > m ? c.date : m), ''), since = sum(L.filter(x => !lastBuy || x.day >= lastBuy), x => x.units);
+  const lastCost = buys.length ? buys.slice().sort((x, y) => y.date.localeCompare(x.date))[0].cost : 0;
+  return { sold, bought, adj, stock, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv, value: Math.max(0, stock) * p.cost, lastCost };
+}
+// razão do ledger (kardex): saldo dia a dia
+function kardex(p) {
+  const rows = [{ date: '', type: 'base', desc: 'Estoque inicial cadastrado', qin: p.stock, qout: 0 }];
+  S.moves.filter(m => m.pid === p.id).forEach(m => rows.push({ date: m.date, type: m.type, desc: (MOVE_TYPES[m.type] || m.type) + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : ''), qin: m.qty > 0 ? m.qty : 0, qout: m.qty < 0 ? -m.qty : 0, mid: m.id }));
+  const byDay = {}; E.filter(x => x.pid === p.id && !x.refunded).forEach(x => { byDay[x.day] = (byDay[x.day] || 0) + x.units; });
+  Object.entries(byDay).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: 'Vendas do dia', qin: 0, qout: u }));
+  rows.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.type === 'base' ? -1 : 0));
+  let bal = 0; rows.forEach(r => { bal += r.qin - r.qout; r.bal = bal; });
+  return rows;
+}
+
+/* ====================== estatística de saídas e reposição ====================== */
+const Z = { 90: 1.28, 95: 1.65, 98: 2.05 };
+const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+const stdev = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1)); };
+function daily(pid, days, endKey) {
+  const end = endKey || E.anchor, out = new Array(days).fill(0), idx = {};
+  for (let i = 0; i < days; i++) idx[dadd(end, -(days - 1 - i))] = i;
+  E.forEach(x => { if (x.pid === pid && !x.refunded && x.day in idx) out[idx[x.day]] += x.units; });
+  return out;
+}
+let _stc = null;
+function statsAll() { return _stc || (_stc = statsCompute()); }
+function statsCompute() {
+  const span = Math.max(1, ddiff(E.anchor, E.first) + 1);
+  const W = Math.max(7, Math.min(S.cfg.win, span)), z = Z[S.cfg.service] || 1.65;
+  const list = S.products.filter(p => !p.archived && (p.listings.length)).map(p => {
+    const ser = daily(p.id, W), mu = mean(ser), sd = stdev(ser);
+    const sk = stockOf(p), L = p.lead || S.cfg.lead, C = p.cover || S.cfg.cover;
+    const ss = z * sd * Math.sqrt(L), rop = mu * L + ss;
+    const t14 = mean(ser.slice(-14)), p14 = ser.length >= 28 ? mean(ser.slice(-28, -14)) : null;
+    const trend = p14 && p14 > 0 ? t14 / p14 - 1 : null;
+    const daysLeft = mu > 0 ? Math.max(0, sk.stock) / mu : null;
+    const target = mu * (L + C) + ss;
+    let sugg = mu > 0 ? Math.max(0, Math.ceil(target - sk.stock)) : 0;
+    if (sugg > 0 && p.every > 0) sugg = Math.ceil(sugg / p.every) * p.every;
+    const profit = sum(E.filter(x => x.pid === p.id && x.day > dadd(E.anchor, -W)), x => x.profit);
+    const weeks = Math.min(8, Math.floor(span / 7)); const wk = [];
+    for (let i = 0; i < weeks; i++) wk.push(sum(daily(p.id, 7, dadd(E.anchor, -7 * i)), x => x));
+    const cvw = wk.length >= 3 && mean(wk) > 0 ? stdev(wk) / mean(wk) : null;
+    let status = 'ok';
+    if (mu <= 0) status = sk.stock <= 0 && sk.sold > 0 ? 'semgiro' : 'semgiro';
+    else if (sk.stock <= 0) status = 'ruptura';
+    else if (sk.stock <= rop) status = 'comprar';
+    else if (daysLeft != null && daysLeft <= L + 7) status = 'planejar';
+    return { p, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
+  });
+  const tp = sum(list.filter(x => x.profit > 0), x => x.profit) || 1;
+  let cum = 0;
+  list.slice().sort((a, b) => b.profit - a.profit).forEach(x => { cum += Math.max(0, x.profit); const sh = cum / tp; x.abc = x.profit <= 0 ? 'C' : sh <= .8 ? 'A' : sh <= .95 ? 'B' : 'C'; x.share = Math.max(0, x.profit) / tp; x.cum = sh; });
+  list.forEach(x => { x.xyz = x.cvw == null ? '—' : x.cvw < .25 ? 'X' : x.cvw < .5 ? 'Y' : 'Z'; });
+  return { list, W, z, span };
+}
+function weekdayProfile(pid) {
+  const span = Math.max(1, ddiff(E.anchor, E.first) + 1), days = Math.min(56, span), tot = [0, 0, 0, 0, 0, 0, 0], cnt = [0, 0, 0, 0, 0, 0, 0];
+  const ser = daily(pid, days);
+  ser.forEach((u, i) => { const d = dparse(dadd(E.anchor, -(days - 1 - i))).getDay(); tot[d] += u; cnt[d]++; });
+  return tot.map((t, i) => (cnt[i] ? t / cnt[i] : 0));
+}
+const STAT_LABEL = { ruptura: ['Sem estoque', 'bad'], comprar: ['Comprar agora', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Estoque ok', 'good'], semgiro: ['Sem giro no período', ''] };
+const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
+
+/* ====================== caixa e patrimônio (do painel original) ====================== */
+function caixa() {
+  const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra'), m => m.qty * m.cost);
+  const real = E.filter(x => x.bucket === 'real'), prev = E.filter(x => x.bucket === 'prev');
+  const entradas = sum(real, x => x.tot - x.tax), perdas = sum(E, x => x.loss);
+  const cash = S.cfg.capital - invest + entradas - perdas;
+  const stockCost = sum(S.products, p => stockOf(p).value);
+  const receber = sum(prev, x => x.tot - x.tax);
+  return { invest, entradas, perdas, cash, stockCost, receber, equity: cash + stockCost + receber };
+}
+
+/* ====================== gráficos ====================== */
+function niceTicks(min,max,n=5){
+  if(min===max){max=min+1}
+  const span=max-min,raw=span/n,mag=Math.pow(10,Math.floor(Math.log10(raw)));
+  const f=raw/mag,step=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*mag;
+  const lo=Math.floor(min/step)*step,hi=Math.ceil(max/step)*step,t=[];
+  for(let v=lo;v<=hi+step/2;v+=step)t.push(Math.round(v*1e6)/1e6);
+  return t;
+}
+const short=v=>{const a=Math.abs(v);return (v<0?'-':'')+(a>=1000?nf0.format(a/1000)+' mil':nf0.format(a))};
+const charts={};
+function drawCharts(){
+  $$('[data-chart]').forEach(el=>{const f=charts[el.dataset.chart];if(f){const w=Math.max(260,Math.floor(el.clientWidth));el.innerHTML=f(w)}});
+}
+function tipAttr(lines){return ' data-tip="'+esc(lines.join('\n'))+'"'}
+// barras empilhadas por dia: realizado + previsto (para cima) e perdas (para baixo)
+function barsChart(w,series,opt={}){
+  const h=opt.h||250,ml=46,mr=8,mt=10,mb=26,pw=w-ml-mr,ph=h-mt-mb;
+  const n=series.length;if(!n)return '<div class="empty">Sem dados no período.</div>';
+  const pos=series.map(s=>s.a+s.b),neg=series.map(s=>s.c);
+  const tk=niceTicks(Math.min(0,...neg.map(v=>-v)),Math.max(1,...pos),4);
+  const y0=tk[0],y1=tk[tk.length-1];
+  const Y=v=>mt+ph-(v-y0)/(y1-y0)*ph;
+  const slot=pw/n,bw=Math.max(2,Math.min(26,slot*.68));
+  let o=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  tk.forEach(v=>{o+=`<line class="gl" x1="${ml}" x2="${w-mr}" y1="${Y(v)}" y2="${Y(v)}" ${v===0?'stroke-width="1.5"':'stroke-dasharray="3 4"'}/><text x="${ml-7}" y="${Y(v)+4}" text-anchor="end">${short(v)}</text>`});
+  const every=Math.ceil(n/Math.max(2,Math.floor(pw/54)));
+  series.forEach((s,i)=>{
+    const x=ml+slot*i+(slot-bw)/2;
+    const ya=Y(s.a),yb=Y(s.a+s.b),y00=Y(0);
+    if(s.a>0)o+=`<rect x="${x}" y="${ya}" width="${bw}" height="${y00-ya}" rx="2" fill="var(--accent)"/>`;
+    if(s.b>0)o+=`<rect x="${x}" y="${yb}" width="${bw}" height="${ya-yb}" rx="2" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 2"/>`;
+    if(s.c>0)o+=`<rect x="${x}" y="${y00}" width="${bw}" height="${Y(-s.c)-y00}" rx="2" fill="var(--bad)"/>`;
+    if(i%every===0)o+=`<text x="${x+bw/2}" y="${h-8}" text-anchor="middle">${s.lab}</text>`;
+    o+=`<rect x="${ml+slot*i}" y="${mt}" width="${slot}" height="${ph}" fill="transparent"${tipAttr(s.tip)}/>`;
+  });
+  return o+'</svg>';
+}
+function lineChart(w,pts,opt={}){
+  const h=opt.h||250,ml=52,mr=10,mt=10,mb=26,pw=w-ml-mr,ph=h-mt-mb,n=pts.length;
+  if(n<2)return '<div class="empty">Dados insuficientes para a linha.</div>';
+  const all=pts.flatMap(p=>[p.a,p.b]);
+  const tk=niceTicks(Math.min(0,...all),Math.max(1,...all),4),y0=tk[0],y1=tk[tk.length-1];
+  const X=i=>ml+pw*i/(n-1),Y=v=>mt+ph-(v-y0)/(y1-y0)*ph;
+  let o=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  tk.forEach(v=>{o+=`<line class="gl" x1="${ml}" x2="${w-mr}" y1="${Y(v)}" y2="${Y(v)}" ${v===0?'stroke-width="1.5"':'stroke-dasharray="3 4"'}/><text x="${ml-7}" y="${Y(v)+4}" text-anchor="end">${short(v)}</text>`});
+  const lt=pts.map((p,i)=>X(i)+','+Y(p.b)).join(' '),lr=pts.map((p,i)=>X(i)+','+Y(p.a)).join(' ');
+  o+=`<polygon points="${X(0)},${Y(0)} ${lt} ${X(n-1)},${Y(0)}" fill="var(--accent-soft)" opacity=".7"/>`;
+  o+=`<polyline points="${lt}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  o+=`<polyline points="${lr}" fill="none" stroke="var(--accent)" stroke-width="2.4"/>`;
+  o+=`<circle cx="${X(n-1)}" cy="${Y(pts[n-1].a)}" r="4" fill="var(--accent)"/>`;
+  const every=Math.ceil(n/Math.max(2,Math.floor(pw/54)));
+  pts.forEach((p,i)=>{if(i%every===0)o+=`<text x="${X(i)}" y="${h-8}" text-anchor="middle">${p.lab}</text>`;
+    const sw=pw/(n-1);o+=`<rect x="${X(i)-sw/2}" y="${mt}" width="${sw}" height="${ph}" fill="transparent"${tipAttr(p.tip)}/>`});
+  return o+'</svg>';
+}
+// calendário de liberação: dinheiro a receber (claro) e lucro previsto (sólido)
+function relChart(w,days){
+  const h=210,ml=46,mr=8,mt=10,mb=26,pw=w-ml-mr,ph=h-mt-mb,n=days.length;
+  const tk=niceTicks(0,Math.max(1,...days.map(d=>Math.max(d.cash,d.profit))),4),y1=tk[tk.length-1];
+  const Y=v=>mt+ph-v/y1*ph,slot=pw/n,bw=Math.max(3,Math.min(22,slot*.7));
+  let o=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  tk.forEach(v=>{o+=`<line class="gl" x1="${ml}" x2="${w-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke-dasharray="3 4"/><text x="${ml-7}" y="${Y(v)+4}" text-anchor="end">${short(v)}</text>`});
+  const every=Math.ceil(n/Math.max(2,Math.floor(pw/54)));
+  days.forEach((d,i)=>{const x=ml+slot*i+(slot-bw)/2;
+    if(d.cash>0)o+=`<rect x="${x}" y="${Y(d.cash)}" width="${bw}" height="${Y(0)-Y(d.cash)}" rx="2" fill="var(--accent-soft)"/>`;
+    if(d.profit>0)o+=`<rect x="${x}" y="${Y(d.profit)}" width="${bw}" height="${Y(0)-Y(d.profit)}" rx="2" fill="var(--accent)"/>`;
+    if(i%every===0)o+=`<text x="${x+bw/2}" y="${h-8}" text-anchor="middle">${dbr(d.day)}</text>`;
+    o+=`<rect x="${ml+slot*i}" y="${mt}" width="${slot}" height="${ph}" fill="transparent"${tipAttr([dbry(d.day)+' ('+wd(d.day)+')','Entra no caixa: '+brl(d.cash),'Lucro dessas vendas: '+brl(d.profit),d.n+' venda(s)'])}/>`});
+  return o+'</svg>';
+}
+function donut(parts,size=150){
+  const tot=sum(parts,p=>p.v)||1,r=size/2-12,c=2*Math.PI*r;let off=0;
+  let o=`<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="16"/>`;
+  parts.forEach(p=>{const len=p.v/tot*c;o+=`<circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${p.col}" stroke-width="16" stroke-dasharray="${Math.max(0,len-2)} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 ${size/2} ${size/2})"/>`;off+=len});
+  return o+`<text x="50%" y="48%" text-anchor="middle" style="font-size:20px;font-weight:650;fill:var(--fg)">${int(sum(parts,p=>p.n))}</text><text x="50%" y="62%" text-anchor="middle" style="font-size:11px;fill:var(--fg-3)">vendas</text></svg>`;
+}
+const tipEl=$('#tip');
+document.addEventListener('mousemove',e=>{
+  const t=e.target.closest&&e.target.closest('[data-tip]');
+  if(!t){tipEl.style.display='none';return}
+  tipEl.textContent=t.getAttribute('data-tip');tipEl.style.display='block';
+  const wd_=tipEl.offsetWidth,ht=tipEl.offsetHeight;
+  tipEl.style.left=Math.min(innerWidth-wd_-8,e.clientX+14)+'px';tipEl.style.top=Math.min(innerHeight-ht-8,e.clientY+14)+'px';
+});
+
+/* ====================== componentes ====================== */
+const chipStatus=x=>x.bucket==='perda'?'<span class="chip bad">Perda</span>'
+  :x.bucket==='real'?`<span class="chip good" title="${x.okd?'Confirmado por você (OK)':'Mais de 30 dias desde a venda'}">${x.okd?'OK manual':'Realizado'}</span>`
+  :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
+function memo(x){
+  const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,`= A receber do ML (Total)  ${brl(x.tot)}`];
+  if(x.refunded)L.push(`Cancelada/devolvida: perda estimada ${brl(x.loss)}`);
+  else L.push(`(−) CMV (${x.units} × ${brl(x.cost)})  ${brl(-x.cmv)}`,`(−) Imposto ${nf2.format(S.cfg.tax)}%  ${brl(-x.tax)}`,`= Lucro  ${brl(x.profit)}`);
+  return L.join('\n');
+}
+function salesTable(arr,o={}){
+  if(!arr.length)return '<div class="empty">Nenhuma venda neste filtro.</div>';
+  const lim=o.limit||150,key=o.key||'t',shown=S.ui.more[key]?arr:arr.slice(0,lim);
+  const a=agg(arr);
+  const rows=shown.map(x=>`<tr class="${x.refunded?'loss':''}">
+    <td class="num" style="white-space:nowrap">${dbr(x.day)} <span class="hint">${esc(x.ts||'')}</span></td>
+    <td><span class="mono">${x.id}</span></td>
+    ${o.noProd?'':`<td><div class="trunc" title="${esc(x.title)}">${esc(x.pname)}</div></td>`}
+    <td class="r">${x.units}</td>
+    <td class="r">${brl(x.rev)}</td><td class="r neg">${x.fee?brl(-x.fee):'—'}</td>
+    <td class="r ${x.shf-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}">${x.shf||x.shr?brl(-(x.shf-x.shr)):'—'}</td>
+    <td class="r ${x.outros<0?'neg':''}">${Math.abs(x.outros)>.004?brl(x.outros):'—'}</td>
+    <td class="r">${x.refunded?'—':brl(x.cmv)}${x.noCost&&!x.refunded?' <span class="chip warn" title="Produto sem custo cadastrado">sem custo</span>':''}</td>
+    <td class="r">${x.refunded?'—':brl(x.tax)}</td>
+    <td class="r ${x.profit<0?'neg':'pos'}" title="${esc(memo(x))}"><b>${brl(x.profit)}</b></td>
+    <td class="r">${x.refunded?'—':pc(marg(x))}</td>
+    <td>${chipStatus(x)}${x.risk?' <span class="chip warn" title="Reclamação / problema de entrega">atenção</span>':''}</td>
+    <td title="${x.refunded?'Cancelada':x.aged&&!x.okd?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.okd?'disabled':''}>`}</td>
+    <td><button class="btn sm" data-act="sale" data-id="${x.id}">Detalhes</button></td>
+  </tr>`).join('');
+  const more=arr.length>shown.length?`<div class="body" style="text-align:center"><button class="btn" data-act="more" data-k="${key}">Mostrar todas as ${int(arr.length)} vendas</button></div>`:'';
+  return `<div class="tw"><table><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r">Imposto ${nf2.format(S.cfg.tax)}%</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th><th></th></tr></thead>
+  <tbody>${rows}</tbody>
+  <tfoot><tr><td colspan="${o.noProd?2:3}">${int(arr.length)} linhas</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="3"></td></tr></tfoot></table></div>${more}`;
+}
+function delta(cur,prev){
+  if(!prev||!isFinite(prev)||prev===0)return '';
+  const d=(cur-prev)/Math.abs(prev);
+  return `<span class="d ${d>=0?'up':'dn'}">${d>=0?'+':''}${nf2.format(d*100)}%</span>`;
+}
+const colors=['var(--accent)','var(--blue)','#3ecf8e','var(--warn)','#c06ad8'];
+
+/* ====================== telas ====================== */
+function periodLabel(){const r=range();return r[0]===r[1]?dbry(r[0]):dbry(r[0])+' a '+dbry(r[1])}
+function vVisao(){
+  if(!S.lines.length)return welcomeCard();
+  const r=range(),cur=E.filter(x=>inR(x,r)),A=agg(cur),P=agg(E.filter(x=>inR(x,prevRange(r)))),showD=S.ui.period!=='tudo';
+  // próximos 30 dias (todas as vendas pendentes, independente do período)
+  const pend=E.filter(x=>x.bucket==='prev'),A0=E.anchor,rd={};
+  pend.forEach(x=>{const d=x.rel<A0?A0:x.rel;(rd[d]=rd[d]||{day:d,cash:0,profit:0,n:0});rd[d].cash+=x.tot;rd[d].profit+=x.profit;rd[d].n++});
+  const days=[];for(let i=0;i<30;i++){const d=dadd(A0,i);days.push(rd[d]||{day:d,cash:0,profit:0,n:0})}
+  const in30=sum(pend,x=>x.tot),pf30=sum(pend,x=>x.profit);
+  // série diária do período
+  const ser={},days0=ddiff(r[1],r[0])+1,weekly=days0>75;
+  cur.forEach(x=>{const k=weekly?dadd(x.day,-((dparse(x.day).getDay()+6)%7)):x.day;const s=ser[k]=ser[k]||{k,a:0,b:0,c:0,n:0,rev:0};
+    if(x.bucket==='real')s.a+=x.profit;else if(x.bucket==='prev')s.b+=x.profit;else s.c+=-x.profit;s.rev+=x.refunded?0:x.rev;s.n+=x.refunded?0:1});
+  const keys=[];
+  if(!weekly){for(let k=r[0];k<=r[1];k=dadd(k,1))keys.push(k)}else Object.keys(ser).sort().forEach(k=>keys.push(k));
+  const sd=keys.map(k=>{const s=ser[k]||{a:0,b:0,c:0,n:0,rev:0};return {k,...s,lab:dbr(k)}});
+  let cum=0,cumR=0;
+  const barS=sd.map(s=>({a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c,lab:s.lab,tip:[(weekly?'Semana de ':'')+dbry(s.k)+(weekly?'':' ('+wd(s.k)+')'),'Lucro realizado: '+brl(s.a),'Lucro previsto: '+brl(s.b),'Prejuízos: '+brl(-s.c),s.n+' venda(s) · fat. '+brl(s.rev)]}));
+  const linS=sd.map(s=>{cum+=s.a+s.b-s.c;cumR+=s.a;return {a:cumR,b:cum,lab:s.lab,tip:[dbry(s.k),'Acumulado total: '+brl(cum),'Acumulado realizado: '+brl(cumR)]}});
+  charts.flow=w=>S.ui.chart==='dia'?barsChart(w,barS):lineChart(w,linS);
+  charts.rel=w=>relChart(w,days);
+  // ranking de produtos
+  const pm={};cur.forEach(x=>{const k=x.pid||'-';(pm[k]=pm[k]||[]).push(x)});
+  const rk=Object.entries(pm).map(([k,v])=>{const a=agg(v);return {p:PBY[k],name:PBY[k]?PBY[k].name:'Sem produto',a,val:S.ui.metric==='un'?a.units:S.ui.metric==='fat'?a.rev:a.net}}).sort((x,y)=>y.val-x.val);
+  const mx=Math.max(1,...rk.map(x=>x.val)),fmtv=v=>S.ui.metric==='un'?int(v)+' un.':brl(v);
+  // logística
+  const lg={};cur.filter(x=>!x.refunded).forEach(x=>{let k=/full/i.test(x.env)?'Mercado Envios Full':/flex/i.test(x.env)?'Mercado Envios Flex':/correios/i.test(x.env)?'Correios / pontos de envio':x.env?'Outros envios':'Sem envio';const g=lg[k]=lg[k]||{k,v:0,n:0};g.v+=x.rev;g.n++});
+  const parts=Object.values(lg).sort((a,b)=>b.v-a.v).map((p,i)=>({...p,col:colors[i%colors.length]}));
+  const ads=cur.filter(x=>!x.refunded),adsN=ads.filter(x=>x.ads).length;
+  const loss=cur.filter(x=>x.refunded||x.risk).sort((a,b)=>b.day.localeCompare(a.day));
+  const noCost=S.products.filter(p=>p.cost<=0&&E.some(x=>x.pid===p.id&&inR(x,r)));
+  return `
+  ${noCost.length?`<div class="alert">${ico('warn')}<div><b>${noCost.length} produto(s) vendido(s) sem custo cadastrado</b> (${esc(noCost.map(p=>p.name).join(', '))}). O lucro desses itens está inflado. <a class="link" href="#estoque">Cadastrar custo</a></div></div>`:''}
+  <div class="grid4">
+    <div class="card kpi"><div class="l">${ico('cash')}Faturamento (${S.ui.period==='tudo'?'tudo':'período'})</div><div class="v num">${brl(A.rev)}</div><div class="s">${showD?delta(A.rev,P.rev)+' vs período anterior':''}<span>${int(A.n)} vendas · ${int(A.units)} un.</span></div></div>
+    <div class="card kpi"><div class="l">${ico('check')}Lucro realizado</div><div class="v num">${brl(A.real)}</div><div class="s"><span>${brl(A.cashReal)} já caiu em conta</span></div></div>
+    <div class="card kpi"><div class="l">${ico('clock')}Lucro previsto</div><div class="v num">${brl(A.prev)}</div><div class="s"><span>${brl(A.cashPrev)} a receber (libera em até 30 dias)</span></div></div>
+    <div class="card kpi loss"><div class="l">${ico('warn')}Prejuízos imprevistos</div><div class="v num">${brl(-A.loss)}</div><div class="s"><span>${A.lossN} cancelada(s)/devolvida(s)${A.riskN?` · <b class="wn">${A.riskN} em atenção</b>`:''}</span></div></div>
+  </div>
+  ${extraCards(A)}
+  <div class="g21">
+    <section class="card"><header><h3>${ico('trend')}Fluxo de lucro por ${weekly?'semana':'dia'}</h3>
+      <div class="seg"><button data-act="ui" data-k="chart" data-v="dia" class="${S.ui.chart==='dia'?'on':''}">${weekly?'Semanal':'Diário'}</button><button data-act="ui" data-k="chart" data-v="acum" class="${S.ui.chart==='acum'?'on':''}">Acumulado</button></div></header>
+      <div class="body"><div class="stats">
+        <div><small>Lucro líquido (real + previsto − perdas)</small><b class="num">${brl(A.net)}</b></div>
+        <div><small>Margem s/ custo</small><b class="num">${pc(A.mc)}</b></div>
+        <div><small>Margem s/ venda</small><b class="num">${pc(A.mv)}</b></div>
+        <div><small>Ticket médio</small><b class="num">${brl(A.ticket)}</b></div></div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>Realizado</span><span><i style="background:var(--accent-soft);outline:1px dashed var(--accent)"></i>Previsto</span><span><i style="background:var(--bad)"></i>Prejuízos</span></div>
+        <div class="chart" data-chart="flow"></div></div></section>
+    <section class="card"><header><h3>${ico('ship')}Como você entrega</h3></header><div class="body">
+      <div class="donutw">${parts.length?donut(parts):''}<ul>${parts.map(p=>`<li><span><i style="background:${p.col}"></i>${esc(p.k)}</span><b class="num">${pc(safeDiv(p.v,A.rev))}</b></li>`).join('')}</ul></div>
+      <p class="hint" style="margin:14px 0 0">Participação no faturamento do período. ${ads.length?`${pc(adsN/ads.length)} das vendas vieram de publicidade (Product Ads).`:''}</p></div></section>
+  </div>
+  <section class="card"><header><h3>${ico('cal')}Próximos 30 dias: quando o dinheiro cai</h3><span class="hint">todas as vendas ainda não liberadas, independente do período</span></header><div class="body">
+    <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><small>A receber nos próximos 30 dias</small><b class="num">${brl(in30)}</b></div><div><small>Lucro previsto nessas vendas</small><b class="num">${brl(pf30)}</b></div><div><small>Vendas aguardando liberação</small><b class="num">${int(pend.length)}</b></div></div>
+    <div class="legend"><span><i style="background:var(--accent-soft)"></i>Entra no caixa</span><span><i style="background:var(--accent)"></i>Lucro dessas vendas</span></div>
+    <div class="chart" data-chart="rel"></div>
+    <p class="hint" style="margin:8px 0 0">Regra do painel atual: o Mercado Livre libera o dinheiro 30 dias depois da venda, a menos que a venda seja cancelada. Você pode antecipar o "realizado" marcando OK na linha da venda ou importando os Recebimentos.</p></div></section>
+  <div class="g11">
+    <section class="card"><header><h3>${ico('tag')}Ranking de produtos</h3><div class="seg"><button data-act="ui" data-k="metric" data-v="lucro" class="${S.ui.metric==='lucro'?'on':''}">Lucro</button><button data-act="ui" data-k="metric" data-v="fat" class="${S.ui.metric==='fat'?'on':''}">Faturamento</button><button data-act="ui" data-k="metric" data-v="un" class="${S.ui.metric==='un'?'on':''}">Unidades</button></div></header><div class="body">
+      <div class="rank">${rk.length?rk.slice(0,8).map((x,i)=>`<div class="row"><span class="rk chip">${i+1}</span><div><div class="nm"><span>${esc(x.name)}</span><b class="num">${fmtv(x.val)}</b></div><div class="bar"><i style="width:${Math.max(2,Math.max(0,x.val)/mx*100)}%"></i></div></div><a class="link" href="#produtos" data-act="goprod" data-id="${x.p?x.p.id:''}">ver</a></div>`).join(''):'<div class="empty">Sem vendas no período.</div>'}</div></div></section>
+    <section class="card"><header><h3>${ico('warn')}Prejuízos e atenção</h3><a class="link" href="#vendas" data-act="vloss">ver nas vendas</a></header><div class="body">
+      ${loss.length?`<div class="tw"><table><tbody>${loss.slice(0,8).map(x=>`<tr><td class="num">${dbr(x.day)}</td><td><div class="trunc" title="${esc(x.st)}">${esc(x.st)}</div><span class="mono">${x.id}</span></td><td class="r ${x.refunded?'neg':'wn'}">${x.refunded?brl(-x.loss):'<span class="chip warn">atenção</span>'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint" style="margin:10px 0 0">${S.cfg.lossShip?'Perda estimada = tarifa de envio retida nas canceladas/devolvidas (regra do painel atual).':'Perdas contadas só quando o total da venda ficou negativo.'}</p>`:'<div class="empty">Nenhum cancelamento ou devolução no período.</div>'}</div></section>
+  </div>`;
+}
+
+function vProdutos(){
+  const r=range(),cur=E.filter(x=>inR(x,r)),pm={};
+  cur.forEach(x=>{const k=x.pid||'-';(pm[k]=pm[k]||[]).push(x)});
+  let rows=Object.entries(pm).map(([k,v])=>({p:PBY[k],id:k,arr:v,a:agg(v)})).sort((x,y)=>y.a.net-x.a.net);
+  const tot=sum(rows,x=>x.a.net)||1;
+  let sel=S.ui.prod&&pm[S.ui.prod]?S.ui.prod:'';
+  const mrg=S.ui.margin;
+  let o=`<div class="g21" style="grid-template-columns:minmax(0,1fr)"><section class="card"><header><h3>${ico('tag')}Desempenho por produto</h3><span class="hint">${periodLabel()}</span>
+    <div class="seg" title="Base da margem"><button data-act="ui" data-k="margin" data-v="custo" class="${mrg==='custo'?'on':''}">Margem s/ custo</button><button data-act="ui" data-k="margin" data-v="venda" class="${mrg==='venda'?'on':''}">Margem s/ venda</button></div></header>
+    <div class="tw"><table><thead><tr><th>Produto</th><th class="r">Vendas</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">CMV</th><th class="r">Imposto</th><th class="r">Realizado</th><th class="r">Previsto</th><th class="r">Perdas</th><th class="r">Lucro líq.</th><th class="r">Margem</th><th class="r">% do lucro</th></tr></thead><tbody>
+    ${rows.map(x=>`<tr class="pick ${sel===x.id?'on':''}" data-act="pick" data-id="${x.id}"><td><b>${esc(x.p?x.p.name:'Sem produto')}</b>${x.p&&x.p.cost<=0?' <span class="chip warn">sem custo</span>':''}<div class="hint">${x.p?x.p.listings.length+' anúncio(s)':''}</div></td><td class="r">${x.a.n}</td><td class="r">${int(x.a.units)}</td><td class="r">${brl(x.a.rev)}</td><td class="r neg">${brl(-x.a.fee)}</td><td class="r neg">${brl(-x.a.ship)}</td><td class="r">${brl(x.a.cmv)}</td><td class="r">${brl(x.a.tax)}</td><td class="r">${brl(x.a.real)}</td><td class="r">${brl(x.a.prev)}</td><td class="r neg">${x.a.loss?brl(-x.a.loss):'—'}</td><td class="r ${x.a.net<0?'neg':'pos'}"><b>${brl(x.a.net)}</b></td><td class="r">${pc(mrg==='custo'?x.a.mc:x.a.mv)}</td><td class="r">${pc(x.a.net/tot)}</td></tr>`).join('')}
+    </tbody></table></div></section></div>`;
+  if(!rows.length)return o+'<div class="empty">Sem vendas no período.</div>';
+  if(!sel){return o+`<div class="alert ok">${ico('search')}<div>Clique em um produto para abrir o <b>Raio-X</b>: venda por venda, com todas as contas.</div></div>`}
+  const x=rows.find(z=>z.id===sel),p=x.p,a=x.a;
+  // série diária de lucro do produto
+  const ser={};x.arr.forEach(v=>{const s=ser[v.day]=ser[v.day]||{a:0,b:0,c:0,u:0,n:0};if(v.bucket==='real')s.a+=v.profit;else if(v.bucket==='prev')s.b+=v.profit;else s.c-=v.profit;s.u+=v.refunded?0:v.units;s.n++});
+  const ks=[];for(let k=r[0];k<=r[1];k=dadd(k,1))ks.push(k);
+  const bs=ks.map(k=>{const s=ser[k]||{a:0,b:0,c:0,u:0,n:0};return {a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c,lab:dbr(k),tip:[dbry(k)+' ('+wd(k)+')',s.u+' un. em '+s.n+' venda(s)','Realizado: '+brl(s.a),'Previsto: '+brl(s.b),'Prejuízos: '+brl(-s.c)]}});
+  charts.prod=w=>barsChart(w,bs,{h:200});
+  const byL={};x.arr.forEach(v=>{const k=v.lid||'(sem anúncio)';(byL[k]=byL[k]||[]).push(v)});
+  const lr=Object.entries(byL).map(([k,v])=>({k,t:v[0].title,a:agg(v)})).sort((p,q)=>q.a.net-p.a.net);
+  o+=`<section class="card"><header><h3>${ico('search')}Raio-X: ${esc(p?p.name:'Sem produto')}</h3><span class="hint">${periodLabel()}</span><button class="btn sm" data-act="pick" data-id="">Fechar</button></header><div class="body stack">
+    <div class="stats"><div><small>Unidades vendidas</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro líquido</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><div><small>Margem s/ custo · s/ venda</small><b class="num">${pc(a.mc)} · ${pc(a.mv)}</b></div></div>
+    <div class="stats"><div><small>Lucro por unidade</small><b class="num">${brl(safeDiv(a.net,a.units))}</b></div><div><small>Ticket médio</small><b class="num">${brl(a.ticket)}</b></div><div><small>Custo (CMV) por unidade</small><b class="num">${p?brl(p.cost):'—'}</b></div><div><small>Cancelamentos / prejuízo</small><b class="num ${a.loss?'neg':''}">${a.lossN} · ${brl(-a.loss)}</b></div></div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Realizado</span><span><i style="background:var(--accent-soft);outline:1px dashed var(--accent)"></i>Previsto</span><span><i style="background:var(--bad)"></i>Prejuízos</span></div>
+    <div class="chart" data-chart="prod"></div>
+    ${lr.length>1?`<div class="tw"><table><thead><tr><th>Anúncio</th><th>Título</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Lucro líq.</th></tr></thead><tbody>${lr.map(l=>`<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.a.units)}</td><td class="r">${brl(l.a.rev)}</td><td class="r">${brl(l.a.net)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    <div><h4 style="margin:6px 0 8px;font-size:13px">Venda por venda <span class="hint">(passe o mouse no lucro para ver a memória de cálculo)</span></h4>${salesTable(x.arr,{noProd:true,key:'prod-'+sel,limit:100})}</div></div></section>`;
+  return o;
+}
+
+function filteredSales(){
+  const u=S.ui,r=range(),q=norm(u.q);
+  return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='perda'&&(x.refunded||x.risk)))
+    &&(!u.vprod||x.pid===u.vprod)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st).includes(q)));
+}
+function vVendas(){
+  const arr=filteredSales(),A=agg(arr),g={};
+  arr.forEach(x=>(g[x.day]=g[x.day]||[]).push(x));
+  const dk=Object.keys(g).sort().reverse(),openAll=S.ui.open;
+  if(S.ui.openInit!==true&&!Object.keys(openAll).length&&dk.length){dk.slice(0,2).forEach(k=>openAll[k]=1)}
+  return `<div class="card"><div class="body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+    <div class="pills">${[['todos','Todas'],['real','Realizadas'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
+    <button class="btn" data-act="newmanual" style="margin-left:auto">+ Venda manual</button><select id="vprod" data-bind="vprod"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>
+  <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg">${brl(-A.loss)}</b></div></div>
+  <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),op=!!openAll[k],pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
+      ${op?`<div>${pend?`<div class="body" style="padding:8px 14px"><button class="btn sm" data-act="okday" data-k="${k}">Marcar ${pend} venda(s) do dia como recebidas</button></div>`:''}${salesTable(v,{key:'dia-'+k,limit:200})}</div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;
+}
+
+function vCalc(){
+  if(!S.ui.calc){const top=!S.products.length?null:S.products.map(p=>({p,u:sum(E.filter(x=>x.pid===p.id&&!x.refunded),x=>x.units)})).sort((a,b)=>b.u-a.u)[0];const L=top?E.filter(x=>x.pid===top.p.id&&!x.refunded):[],au=sum(L,x=>x.units)||1;
+    S.ui.calc={mode:'profit',buy:top?top.p.cost:'',ship:top?r2(sum(L,x=>x.shf-x.shr)/au):'',tax:S.cfg.tax,sale:top?r2(sum(L,x=>x.rev)/au):'',cat:'classic',pct:12,fixed:0,want:20,from:top?top.p.name:''}}
+  const c=S.ui.calc;
+  const n=v=>Number(v)||0,pr=c.cat==='classic'?12:c.cat==='premium'?17:n(c.pct),rate=pr/100,tr=n(c.tax)/100;
+  let sale,fee,tax,gross,net;
+  if(c.mode==='profit'){sale=n(c.sale);fee=sale*rate+n(c.fixed);tax=sale*tr;gross=sale-n(c.buy);net=gross-n(c.ship)-fee-tax}
+  else{const dv=1-rate-tr;sale=dv>0?Math.max(0,(n(c.want)+n(c.buy)+n(c.ship)+n(c.fixed))/dv):0;fee=sale*rate+n(c.fixed);tax=sale*tr;gross=sale-n(c.buy);net=n(c.want)}
+  const exp=n(c.ship)+fee+tax,mg=n(c.buy)>0?net/n(c.buy):0,mv=sale>0?net/sale:0;
+  const eff=agg(E.filter(x=>!x.refunded)),effFee=safeDiv(eff.fee,eff.rev);
+  const inp=(k,l,extra='')=>`<label>${l}<input type="number" step="0.01" min="0" data-bind="calc" data-k="${k}" value="${c[k]}" ${extra}></label>`;
+  const bar=(v,col)=>`<div class="bar" style="height:8px"><i style="width:${Math.min(100,Math.max(0,safeDiv(v,sale)*100))}%;background:${col}"></i></div>`;
+  return `<div class="g11"><section class="card"><header><h3>${ico('calc')}Calculadora ML</h3><div class="seg"><button data-act="calcmode" data-v="profit" class="${c.mode==='profit'?'on':''}">Calcular lucro</button><button data-act="calcmode" data-v="price" class="${c.mode==='price'?'on':''}">Calcular preço</button></div></header><div class="body stack">
+    <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--fg-2)">Preencher com um produto cadastrado<select data-bind="calcprod"><option value="">Escolher produto…</option>${S.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="form">${inp('buy','Custo de compra (R$)')}${inp('ship','Frete (R$)')}${inp('tax','Imposto (%)')}${c.mode==='profit'?inp('sale','Preço de venda (R$)'):inp('want','Lucro desejado (R$)')}</div>
+    <div class="form"><label>Tipo de anúncio<select data-bind="calc" data-k="cat"><option value="classic" ${c.cat==='classic'?'selected':''}>Clássico (12%)</option><option value="premium" ${c.cat==='premium'?'selected':''}>Premium (17%)</option><option value="manual" ${c.cat==='manual'?'selected':''}>Manual</option></select></label>
+    ${c.cat==='manual'?inp('pct','Comissão ML (%)'):''}${inp('fixed','Taxa fixa por venda (R$)')}</div>
+    <div class="hint">Taxa fixa do ML costuma ser R$ 6,00 em itens abaixo de R$ 79. <button class="link" data-act="fix6">Usar R$ 6,00</button>. Nas suas vendas importadas, a tarifa de venda ficou em média em <b>${pc(effFee)}</b> da receita.</div>
+  </div></section>
+  <section class="card"><header><h3>${ico('cash')}Resultado</h3></header><div class="body stack">
+    <div><div class="hint">${c.mode==='profit'?'Lucro líquido por unidade':'Preço de venda sugerido'}</div><div class="big num ${c.mode==='profit'&&net<0?'neg':'pos'}">${brl(c.mode==='profit'?net:sale)}</div></div>
+    <div class="res"><div><span>Preço de venda</span><b>${brl(sale)}</b></div><div><span>(−) Custo de compra</span><b>${brl(-n(c.buy))}</b></div><div><span>(−) Comissão ML ${nf2.format(pr)}% + taxa fixa</span><b>${brl(-fee)}</b></div><div><span>(−) Imposto ${nf2.format(n(c.tax))}%</span><b>${brl(-tax)}</b></div><div><span>(−) Frete</span><b>${brl(-n(c.ship))}</b></div><div><span><b>= Lucro líquido</b></span><b class="${net<0?'neg':'pos'}">${brl(net)}</b></div></div>
+    <div><div class="hint">Para onde vai cada R$ 1,00 do preço</div><div style="display:flex;height:10px;border-radius:9px;overflow:hidden;gap:2px;margin-top:6px"><i style="flex:${Math.max(0,n(c.buy))};background:var(--blue)"></i><i style="flex:${Math.max(0,fee)};background:var(--warn)"></i><i style="flex:${Math.max(0,tax)};background:#c06ad8"></i><i style="flex:${Math.max(0,n(c.ship))};background:var(--fg-3)"></i><i style="flex:${Math.max(0,net)};background:var(--good)"></i></div><div class="legend" style="margin-top:8px"><span><i style="background:var(--blue)"></i>Custo</span><span><i style="background:var(--warn)"></i>ML</span><span><i style="background:#c06ad8"></i>Imposto</span><span><i style="background:var(--fg-3)"></i>Frete</span><span><i style="background:var(--good)"></i>Lucro</span></div></div>
+    <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><small>Margem s/ custo</small><b class="num">${pc(mg)}</b></div><div><small>Margem s/ venda</small><b class="num">${pc(mv)}</b></div><div><small>Total de despesas</small><b class="num">${brl(exp)}</b></div></div>
+  </div></section></div>`;
+}
+
+/* ====================== gráfico genérico (barras + linhas + referências) ====================== */
+function plot(w, o) {
+  const h = o.h || 220, ml = 46, mr = 10, mt = 10, mb = 26, pw = w - ml - mr, ph = h - mt - mb;
+  const n = (o.bars || o.lines[0]).vals.length; if (!n) return '<div class="empty">Sem dados.</div>';
+  const all = []; (o.bars ? [o.bars] : []).concat(o.lines || []).forEach(s => s.vals.forEach(v => all.push(v))); (o.hl || []).forEach(l => all.push(l.v));
+  const tk = niceTicks(Math.min(0, ...all), Math.max(1, ...all), 4), y0 = tk[0], y1 = tk[tk.length - 1];
+  const Y = v => mt + ph - (v - y0) / (y1 - y0) * ph, slot = pw / n, X = i => ml + slot * i + slot / 2;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  tk.forEach(v => { s += `<line class="gl" x1="${ml}" x2="${w - mr}" y1="${Y(v)}" y2="${Y(v)}" ${v === 0 ? 'stroke-width="1.5"' : 'stroke-dasharray="3 4"'}/><text x="${ml - 7}" y="${Y(v) + 4}" text-anchor="end">${o.fmt ? o.fmt(v) : short(v)}</text>`; });
+  if (o.bars) { const bw = Math.max(2, Math.min(28, slot * .7)); o.bars.vals.forEach((v, i) => { const c = o.bars.colors ? o.bars.colors[i] : (o.bars.col || 'var(--accent)'); s += `<rect x="${X(i) - bw / 2}" y="${Math.min(Y(v), Y(0))}" width="${bw}" height="${Math.max(1, Math.abs(Y(v) - Y(0)))}" rx="2" fill="${c}"/>`; }); }
+  (o.hl || []).forEach(l => { s += `<line x1="${ml}" x2="${w - mr}" y1="${Y(l.v)}" y2="${Y(l.v)}" stroke="${l.col}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${w - mr - 2}" y="${Y(l.v) - 5}" text-anchor="end" style="fill:${l.col}">${l.label}</text>`; });
+  (o.lines || []).forEach(l => { s += `<polyline points="${l.vals.map((v, i) => X(i) + ',' + Y(v)).join(' ')}" fill="none" stroke="${l.col}" stroke-width="${l.sw || 2.2}" ${l.dash ? 'stroke-dasharray="5 4"' : ''}/>`; });
+  const every = Math.ceil(n / Math.max(2, Math.floor(pw / 54)));
+  for (let i = 0; i < n; i++) { if (i % every === 0 && o.labels) s += `<text x="${X(i)}" y="${h - 8}" text-anchor="middle">${o.labels[i]}</text>`; if (o.tip) s += `<rect x="${ml + slot * i}" y="${mt}" width="${slot}" height="${ph}" fill="transparent"${tipAttr(o.tip(i))}/>`; }
+  return s + '</svg>';
+}
+
+/* ====================== Visão geral: extras (reposição, caixa, impostos, boas-vindas) ====================== */
+function welcomeCard() {
+  return `<section class="card"><header><h3>${ico('bolt')}Bem-vindo ao Painel ML</h3></header><div class="body stack">
+    <p style="margin:0">Ainda não há vendas aqui. Em dois passos o painel começa a funcionar:</p>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      <a class="card kpi" style="text-decoration:none;color:inherit" href="#planilha"><div class="l">${ico('grid')}1. Conectar a planilha</div><div class="s">É o banco de dados: tudo que você fizer aqui fica salvo no Google Sheets.</div></a>
+      <a class="card kpi" style="text-decoration:none;color:inherit" href="#importar"><div class="l">${ico('up')}2. Importar as vendas</div><div class="s">Suba a planilha de vendas baixada do Mercado Livre. O formato é o mesmo de sempre.</div></a></div></div></section>`;
+}
+function extraCards(A) {
+  const c = caixa(), st = statsAll(), urgent = st.list.filter(x => x.status === 'ruptura' || x.status === 'comprar').sort((a, b) => URG[a.status] - URG[b.status] || (a.daysLeft || 0) - (b.daysLeft || 0));
+  return `<div class="grid4">
+    <div class="card kpi"><div class="l">${ico('cash')}Caixa disponível</div><div class="v num ${c.cash < 0 ? 'neg' : ''}">${brl(c.cash)}</div><div class="s"><span>aporte ${brl(S.cfg.capital)} − estoque ${brl(c.invest)} + recebido ${brl(c.entradas)}${c.perdas ? ' − perdas ' + brl(c.perdas) : ''}</span></div></div>
+    <div class="card kpi"><div class="l">${ico('pie')}Patrimônio</div><div class="v num">${brl(c.equity)}</div><div class="s"><span>caixa + estoque a custo ${brl(c.stockCost)} + a receber ${brl(c.receber)}</span></div></div>
+    <div class="card kpi"><div class="l">${ico('list')}Impostos a pagar (${nf2.format(S.cfg.tax)}%)</div><div class="v num">${brl(A.tax)}</div><div class="s"><span>sobre o faturamento do período · <a class="link" href="#importar">alterar alíquota</a></span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Reposição de estoque</div><div class="v num ${urgent.length ? 'neg' : ''}">${urgent.length}</div><div class="s"><span>${urgent.length ? urgent.slice(0, 2).map(x => esc(x.p.name)).join(', ') + (urgent.length > 2 ? '…' : '') : 'nenhum produto precisa de compra agora'} · <a class="link" href="#estatistica">ver estatística</a></span></div></div>
+  </div>`;
+}
+
+/* ====================== Estoque ====================== */
+function vEstoque() {
+  const st = statsAll(), SM = {}; st.list.forEach(x => { SM[x.p.id] = x; });
+  const rows = S.products.filter(p => (S.ui.showArch || !p.archived) && (p.listings.length || stockOf(p).sold)).map(p => ({ p, s: stockOf(p), t: SM[p.id] })).sort((a, b) => b.s.sold - a.s.sold);
+  const val = sum(rows, r => r.s.value), units = sum(rows, r => Math.max(0, r.s.stock)), neg = rows.filter(r => r.s.stock < 0).length, alert = rows.filter(r => r.t && (r.t.status === 'comprar' || r.t.status === 'ruptura')).length;
+  const kp = S.ui.kprod && PBY[S.ui.kprod];
+  let o = `<div class="grid4">
+    <div class="card kpi"><div class="l">${ico('cash')}Valor em estoque (custo)</div><div class="v num">${brl(val)}</div><div class="s"><span>capital parado</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span>${rows.length} produtos</span></div></div>
+    <div class="card kpi"><div class="l">${ico('warn')}Precisam de compra</div><div class="v num ${alert ? 'neg' : ''}">${alert}</div><div class="s"><span><a class="link" href="#estatistica">ver sugestões de reposição</a></span></div></div>
+    <div class="card kpi"><div class="l">${ico('warn')}Saldo negativo</div><div class="v num ${neg ? 'neg' : ''}">${neg}</div><div class="s"><span>${neg ? 'falta registrar compras ou estoque inicial' : 'tudo conciliado'}</span></div></div></div>
+  <div class="alert ok">${ico('box')}<div><b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam). Registre cada compra, perda e contagem em <b>Movimento</b>; o <b>Kardex</b> mostra o extrato dia a dia. Os custos (CMV) daqui alimentam todos os lucros do painel.</div></div>
+  <section class="card"><header><h3>${ico('box')}Produtos em circulação</h3>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="showArch" ${S.ui.showArch ? 'checked' : ''}> mostrar arquivados</label>
+    <button class="btn sm" data-act="newprod">+ Novo produto</button></header>
+  <div class="tw"><table><thead><tr><th>Produto</th><th>Custo (CMV)</th><th>Estoque inicial</th><th class="r">Entradas</th><th class="r">Ajustes</th><th class="r">Vendidas</th><th class="r">Saldo</th><th class="r">Cobertura</th><th>Mín.</th><th>Recompra a cada</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${rows.map(({ p, s, t }) => {
+    const ev = p.every > 0 ? s.since / p.every : 0, ng = s.stock < 0;
+    const sit = p.cost <= 0 ? '<span class="chip warn">sem custo</span>' : ng ? '<span class="chip bad">saldo negativo</span>' : t && (t.status === 'comprar' || t.status === 'ruptura') ? '<span class="chip bad">comprar</span>' : s.stock <= p.min ? '<span class="chip bad">abaixo do mínimo</span>' : p.every > 0 && ev >= 1 ? '<span class="chip bad">recomprar</span>' : t && t.status === 'planejar' ? '<span class="chip warn">planejar</span>' : '<span class="chip good">ok</span>';
+    return `<tr class="${S.ui.kprod === p.id ? 'pick on' : ''}"><td style="min-width:210px"><input type="text" value="${esc(p.name)}" data-bind="pname" data-id="${p.id}" style="width:100%">${p.archived ? ' <span class="chip">arquivado</span>' : ''}<div class="hint">${p.listings.map(l => esc(l)).join(' · ') || 'sem anúncio vinculado'}</div></td>
+    <td><input type="number" step="0.01" min="0" class="small-in" value="${p.cost}" data-bind="pcost" data-id="${p.id}">${s.lastCost && Math.abs(s.lastCost - p.cost) > 0.004 ? `<div class="hint">última compra ${brl(s.lastCost)}</div>` : ''}</td>
+    <td><input type="number" step="1" class="small-in" value="${p.stock}" data-bind="pstock" data-id="${p.id}"></td>
+    <td class="r">${int(s.bought)}</td><td class="r ${s.adj < 0 ? 'neg' : ''}">${s.adj ? (s.adj > 0 ? '+' : '') + int(s.adj) : '—'}</td><td class="r">${int(s.sold)}</td>
+    <td class="r ${ng ? 'neg' : ''}"><b>${int(s.stock)}</b><div class="hint">${brl(s.value)}</div></td>
+    <td class="r">${s.cover == null ? '—' : s.cover > 999 ? '>999 d' : int(s.cover) + ' d'}<div class="hint">${nf2.format(s.u14)} un./dia</div></td>
+    <td><input type="number" step="1" min="0" class="small-in" style="width:64px" value="${p.min}" data-bind="pmin" data-id="${p.id}"></td>
+    <td style="min-width:130px"><input type="number" step="1" min="0" class="small-in" value="${p.every || ''}" placeholder="ex.: 400" data-bind="pevery" data-id="${p.id}">${p.every > 0 ? `<div class="bar" style="margin-top:6px" title="${int(s.since)} vendidas desde ${s.lastBuy ? dbry(s.lastBuy) : 'o início'}"><i style="width:${Math.min(100, ev * 100)}%;background:${ev >= 1 ? 'var(--bad)' : ev >= .8 ? 'var(--warn)' : 'var(--accent)'}"></i></div><div class="hint">${int(s.since)}/${int(p.every)} un. vendidas</div>` : ''}</td>
+    <td>${sit}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-act="move" data-id="${p.id}">+ Movimento</button> <button class="btn sm" data-act="kardex" data-id="${p.id}">Kardex</button> <button class="btn sm" data-act="archive" data-id="${p.id}">${p.archived ? 'Reativar' : 'Arquivar'}</button></td></tr>`;
+  }).join('') || '<tr><td colspan="12"><div class="empty">Nenhum produto ainda. Importe as vendas ou crie um produto.</div></td></tr>'}
+  </tbody></table></div></section>`;
+  if (kp) {
+    const s = stockOf(kp), kd = kardex(kp), comprasW = s.buys.length ? sum(s.buys, m => m.qty * m.cost) / (sum(s.buys, m => m.qty) || 1) : 0;
+    o += `<section class="card"><header><h3>${ico('list')}Kardex: ${esc(kp.name)}</h3><button class="btn sm" data-act="move" data-id="${kp.id}">+ Movimento</button><button class="btn sm" data-act="kardex" data-id="">Fechar</button></header><div class="body stack">
+      <div class="stats"><div><small>Saldo atual</small><b class="num ${s.stock < 0 ? 'neg' : ''}">${int(s.stock)} un.</b></div><div><small>Valor em estoque</small><b class="num">${brl(s.value)}</b></div><div><small>Custo médio das compras</small><b class="num">${comprasW ? brl(comprasW) : '—'}</b></div><div><small>Última compra</small><b class="num">${s.lastBuy ? dbry(s.lastBuy) : '—'}</b></div></div>
+      ${comprasW && Math.abs(comprasW - kp.cost) > 0.004 ? `<div class="alert">${ico('warn')}<div>O CMV cadastrado (${brl(kp.cost)}) difere do custo médio das compras (${brl(comprasW)}). <button class="link" data-act="usecmp" data-id="${kp.id}">Usar ${brl(comprasW)} como CMV</button></div></div>` : ''}
+      <div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th class="r">Entrada</th><th class="r">Saída</th><th class="r">Saldo</th><th></th></tr></thead><tbody>
+      ${kd.slice().reverse().map(r => `<tr><td class="num">${r.date ? dbry(r.date) : '—'}</td><td><span class="chip ${r.type === 'venda' ? '' : r.type === 'perda' ? 'bad' : 'acc'}">${r.type === 'venda' ? 'Venda' : r.type === 'base' ? 'Inicial' : esc(MOVE_TYPES[r.type] || r.type)}</span></td><td>${esc(r.desc)}</td><td class="r pos">${r.qin ? '+' + int(r.qin) : ''}</td><td class="r neg">${r.qout ? '-' + int(r.qout) : ''}</td><td class="r ${r.bal < 0 ? 'neg' : ''}"><b>${int(r.bal)}</b></td><td>${r.mid ? `<button class="link" data-act="delmove" data-id="${r.mid}">remover</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></div></section>`;
+  }
+  o += `<section class="card"><header><h3>${ico('tag')}Anúncios vinculados a produtos</h3><span class="hint">Cada produto pode ter vários anúncios (ex.: cores do mesmo kit).</span></header><div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>ID do anúncio</th><th>Título</th><th class="r">Un. vendidas</th><th>Produto vinculado</th></tr></thead><tbody>
+  ${(() => { const m = {}; E.forEach(x => { const k = x.lid || NOLISTING; (m[k] = m[k] || { k, t: x.title, u: 0, p: x.pid }); if (!x.refunded) m[k].u += x.units; }); return Object.values(m).sort((a, b) => b.u - a.u).map(l => `<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" style="max-width:420px" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.u)}</td><td><select data-bind="relink" data-l="${esc(l.k)}">${S.products.map(p => `<option value="${p.id}" ${p.id === l.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td></tr>`).join(''); })()}
+  </tbody></table></div></section>`;
+  return o;
+}
+
+/* ====================== Estatística de saídas ====================== */
+function vEstatistica() {
+  const st = statsAll();
+  if (!st.list.length) return welcomeCard();
+  let list = st.list.slice();
+  const srt = S.ui.srt;
+  list.sort((a, b) => srt === 'venda' ? b.mu - a.mu : srt === 'lucro' ? b.profit - a.profit : srt === 'cobertura' ? (a.daysLeft == null) - (b.daysLeft == null) || (a.daysLeft || 0) - (b.daysLeft || 0) : (URG[a.status] - URG[b.status]) || ((a.daysLeft == null ? 9e9 : a.daysLeft) - (b.daysLeft == null ? 9e9 : b.daysLeft)));
+  const buy = list.filter(x => x.status === 'ruptura' || x.status === 'comprar'), plan = list.filter(x => x.status === 'planejar');
+  const invest = sum(buy.concat(plan), x => x.cost), parado = sum(list, x => x.sk.value), semGiro = list.filter(x => x.status === 'semgiro' && x.sk.stock > 0);
+  let sel = S.ui.sprod && list.find(x => x.p.id === S.ui.sprod) || list.find(x => x.mu > 0) || list[0];
+  const sh = n => `<option value="${n}"`;
+  let o = `<section class="card"><div class="body" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Janela de análise<select data-bind="cfg_win">${[14, 30, 60, 90].map(v => `<option value="${v}" ${S.cfg.win === v ? 'selected' : ''}>últimos ${v} dias</option>`).join('')}</select></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo do fornecedor (dias)<input type="number" min="1" max="120" class="small-in" value="${S.cfg.lead}" data-bind="cfg_lead"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Nível de serviço<select data-bind="cfg_service">${[90, 95, 98].map(v => `<option value="${v}" ${S.cfg.service === v ? 'selected' : ''}>${v}% (folga de segurança)</option>`).join('')}</select></label>
+    <span class="hint" style="margin-left:auto;max-width:420px">A análise usa as saídas dos últimos ${st.W} dias${st.W < S.cfg.win ? ' (todo o histórico disponível)' : ''}. Produtos podem ter prazo e cobertura próprios no detalhe.</span></div></section>
+  <div class="grid4">
+    <div class="card kpi"><div class="l">${ico('warn')}Comprar agora</div><div class="v num ${buy.length ? 'neg' : ''}">${buy.length}</div><div class="s"><span>abaixo do ponto de pedido ou sem estoque</span></div></div>
+    <div class="card kpi"><div class="l">${ico('cash')}Investimento sugerido</div><div class="v num">${brl(invest)}</div><div class="s"><span>${buy.length + plan.length} produto(s) · cobre ${S.cfg.cover} dias</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Capital parado em estoque</div><div class="v num">${brl(parado)}</div><div class="s"><span>a custo, todos os produtos</span></div></div>
+    <div class="card kpi"><div class="l">${ico('clock')}Sem giro com estoque</div><div class="v num ${semGiro.length ? 'wn' : ''}">${semGiro.length}</div><div class="s"><span>${semGiro.length ? 'sem vendas na janela e com saldo' : 'nenhum produto parado'}</span></div></div></div>
+  <section class="card"><header><h3>${ico('trend')}Painel de reposição</h3>
+    <div class="seg">${[['urgencia', 'Urgência'], ['venda', 'Mais vendidos'], ['lucro', 'Maior lucro'], ['cobertura', 'Menor cobertura']].map(([k, l]) => `<button data-act="ui" data-k="srt" data-v="${k}" class="${srt === k ? 'on' : ''}">${l}</button>`).join('')}</div></header>
+  <div class="tw"><table><thead><tr><th>Produto</th><th title="Curva ABC (lucro) · XYZ (regularidade da demanda)">ABC·XYZ</th><th class="r">Saldo</th><th class="r" title="Média de unidades vendidas por dia na janela">Venda/dia</th><th class="r" title="Últimos 14 dias contra os 14 anteriores">Tendência</th><th class="r">Dura</th><th class="r" title="Estoque no qual é hora de pedir: demanda no prazo + folga de segurança">Ponto de pedido</th><th class="r">Sugestão</th><th class="r">Custo da compra</th><th>Situação</th></tr></thead><tbody>
+  ${list.map(x => { const [lb, cl] = STAT_LABEL[x.status]; return `<tr class="pick ${sel && sel.p.id === x.p.id ? 'on' : ''}" data-act="spick" data-id="${x.p.id}"><td><b>${esc(x.p.name)}</b><div class="hint">prazo ${x.L} d · cobertura ${x.C} d</div></td>
+    <td><span class="chip ${x.abc === 'A' ? 'good' : x.abc === 'B' ? 'acc' : ''}">${x.abc}</span> <span class="chip">${x.xyz}</span></td>
+    <td class="r ${x.sk.stock < 0 ? 'neg' : ''}">${int(x.sk.stock)}</td><td class="r">${nf2.format(x.mu)}</td>
+    <td class="r ${x.trend == null ? '' : x.trend >= 0 ? 'pos' : 'neg'}">${x.trend == null ? '—' : (x.trend >= 0 ? '+' : '') + nf0.format(x.trend * 100) + '%'}</td>
+    <td class="r">${x.daysLeft == null ? '—' : x.sk.stock <= 0 ? '0 d' : int(x.daysLeft) + ' d'}${x.out && x.sk.stock > 0 ? `<div class="hint">até ${dbr(x.out)}</div>` : ''}</td>
+    <td class="r">${x.mu > 0 ? int(Math.ceil(x.rop)) : '—'}</td><td class="r"><b>${x.sugg ? int(x.sugg) + ' un.' : '—'}</b></td><td class="r">${x.sugg ? brl(x.cost) : '—'}</td>
+    <td><span class="chip ${cl}">${lb}</span></td></tr>`; }).join('')}
+  </tbody></table></div>
+  <div class="body"><p class="hint" style="margin:0">Como ler: <b>Ponto de pedido</b> = venda/dia × prazo + folga de segurança (z × desvio × √prazo). <b>Sugestão</b> = quanto comprar para cobrir prazo + ${S.cfg.cover} dias, descontado o saldo${list.some(x => x.p.every) ? ' (arredondada ao lote de recompra do produto)' : ''}. <b>ABC</b>: A gera 80% do lucro, B os 15% seguintes, C o resto. <b>XYZ</b>: X vende de forma estável, Y varia, Z é irregular (variação semanal).</p></div></section>`;
+  if (sel) {
+    const x = sel, a = E.anchor, W = x.W, labs = []; for (let i = 0; i < W; i++) labs.push(dbr(dadd(a, -(W - 1 - i))));
+    const ma = x.ser.map((_, i) => mean(x.ser.slice(Math.max(0, i - 6), i + 1)));
+    charts.sdaily = w => plot(w, { h: 220, bars: { vals: x.ser, col: 'var(--accent-soft)' }, lines: [{ vals: ma, col: 'var(--accent)' }], hl: [{ v: x.mu, label: 'média ' + nf2.format(x.mu) + '/dia', col: 'var(--warn)' }], labels: labs, fmt: v => nf0.format(v), tip: i => [dbry(dadd(a, -(W - 1 - i))) + ' (' + wd(dadd(a, -(W - 1 - i))) + ')', x.ser[i] + ' un. vendidas', 'média móvel 7 dias: ' + nf2.format(ma[i])] });
+    const H = Math.min(120, Math.max(30, x.L + x.C + 10)), proj = [], pl = []; for (let d = 0; d <= H; d++) { proj.push(Math.max(0, x.sk.stock - x.mu * d)); pl.push(dbr(dadd(a, d))); }
+    charts.sproj = w => plot(w, { h: 220, lines: [{ vals: proj, col: 'var(--accent)' }], hl: [{ v: x.rop, label: 'ponto de pedido ' + int(Math.ceil(x.rop)), col: 'var(--bad)' }, { v: x.ss, label: 'segurança ' + int(Math.ceil(x.ss)), col: 'var(--warn)' }], labels: pl, fmt: v => nf0.format(v), tip: i => [dbry(dadd(a, i)) + ' (daqui ' + i + ' dias)', 'estoque previsto: ' + int(proj[i]) + ' un.', x.mu > 0 ? 'sem repor, o estoque dura até ' + dbry(x.out || a) : ''] });
+    const wl = x.wkd; charts.swk = w => plot(w, { h: 190, bars: { vals: wl, col: 'var(--accent)' }, labels: WD, fmt: v => nf2.format(v), tip: i => [WD[i], 'média ' + nf2.format(wl[i]) + ' un. neste dia da semana'] });
+    const wkv = x.wk.slice().reverse(), wkl = wkv.map((_, i) => 'sem ' + (i + 1)); charts.sweek = w => wkv.length ? plot(w, { h: 190, bars: { vals: wkv, col: 'var(--accent)' }, lines: [{ vals: wkv.map(() => mean(wkv)), col: 'var(--warn)', dash: 1, sw: 1.5 }], labels: wkl, fmt: v => nf0.format(v), tip: i => [wkl[i] + ' (mais antiga → mais recente)', wkv[i] + ' un. na semana'] }) : '<div class="empty">Menos de 3 semanas de histórico.</div>';
+    o += `<section class="card"><header><h3>${ico('search')}Análise: ${esc(x.p.name)}</h3>
+      <label class="hint" style="display:flex;gap:6px;align-items:center">Prazo próprio (dias)<input type="number" min="0" class="small-in" style="width:64px" value="${x.p.lead || ''}" placeholder="${S.cfg.lead}" data-bind="plead" data-id="${x.p.id}"></label>
+      <label class="hint" style="display:flex;gap:6px;align-items:center">Cobertura própria (dias)<input type="number" min="0" class="small-in" style="width:64px" value="${x.p.cover || ''}" placeholder="${S.cfg.cover}" data-bind="pcover" data-id="${x.p.id}"></label></header><div class="body stack">
+      <div class="stats"><div><small>Saldo atual</small><b class="num">${int(x.sk.stock)} un.</b></div><div><small>Venda média / dia</small><b class="num">${nf2.format(x.mu)}</b></div><div><small>Variação diária (desvio)</small><b class="num">${nf2.format(x.sd)}</b></div><div><small>Estoque de segurança</small><b class="num">${int(Math.ceil(x.ss))} un.</b></div></div>
+      <div class="stats"><div><small>Ponto de pedido</small><b class="num">${int(Math.ceil(x.rop))} un.</b></div><div><small>Vai acabar em</small><b class="num">${x.daysLeft == null ? '—' : x.sk.stock <= 0 ? 'já acabou' : int(x.daysLeft) + ' dias'}</b></div><div><small>Sugestão de compra</small><b class="num">${x.sugg ? int(x.sugg) + ' un.' : 'nenhuma'}</b></div><div><small>Custo da sugestão</small><b class="num">${x.sugg ? brl(x.cost) : '—'}</b></div></div>
+      ${x.status === 'comprar' || x.status === 'ruptura' ? `<div class="alert bad">${ico('warn')}<div><b>${x.status === 'ruptura' ? 'Sem estoque.' : 'Hora de comprar.'}</b> ${x.mu > 0 ? `Com a venda atual (${nf2.format(x.mu)}/dia) e prazo de ${x.L} dias, ${x.sk.stock > 0 ? `o estoque acaba antes da reposição chegar se o pedido não sair agora.` : 'cada dia parado é venda perdida.'}` : ''} Sugestão: <b>${int(x.sugg)} un.</b> (${brl(x.cost)}).</div></div>` : ''}
+      <div><h4 style="margin:0 0 6px;font-size:13px">Saídas por dia (barras) e média móvel de 7 dias</h4><div class="chart" data-chart="sdaily"></div></div>
+      <div><h4 style="margin:0 0 6px;font-size:13px">Projeção do estoque se você não repor</h4><div class="chart" data-chart="sproj"></div><p class="hint" style="margin:6px 0 0">A linha vermelha é o ponto de pedido: quando o estoque cruzar essa linha, o pedido precisa sair para não faltar durante o prazo do fornecedor.</p></div>
+      <div class="g11"><div><h4 style="margin:0 0 6px;font-size:13px">Venda média por dia da semana</h4><div class="chart" data-chart="swk"></div></div><div><h4 style="margin:0 0 6px;font-size:13px">Unidades por semana</h4><div class="chart" data-chart="sweek"></div></div></div></div></section>`;
+  }
+  // Pareto ABC
+  const pa = st.list.slice().sort((a, b) => b.profit - a.profit).filter(x => x.profit > 0);
+  if (pa.length) {
+    charts.spareto = w => plot(w, { h: 200, bars: { vals: pa.map(x => x.share * 100), colors: pa.map(x => x.abc === 'A' ? 'var(--accent)' : x.abc === 'B' ? 'var(--blue)' : 'var(--fg-3)') }, lines: [{ vals: pa.map(x => x.cum * 100), col: 'var(--warn)', sw: 2 }], hl: [{ v: 80, label: '80%', col: 'var(--bad)' }], labels: pa.map(x => shortName(x.p.name).slice(0, 12)), fmt: v => nf0.format(v) + '%', tip: i => [pa[i].p.name, 'lucro na janela: ' + brl(pa[i].profit), nf2.format(pa[i].share * 100) + '% do lucro · acumulado ' + nf2.format(pa[i].cum * 100) + '%', 'classe ' + pa[i].abc] });
+    const mx = {}; st.list.forEach(x => { const k = x.abc + (x.xyz === '—' ? '' : x.xyz); mx[k] = (mx[k] || 0) + 1; });
+    o += `<section class="card"><header><h3>${ico('pie')}Curva ABC: quais produtos sustentam o lucro</h3></header><div class="body stack"><div class="chart" data-chart="spareto"></div>
+      <div class="pills">${['A', 'B', 'C'].map(c => `<span class="chip ${c === 'A' ? 'good' : c === 'B' ? 'acc' : ''}">Classe ${c}: ${st.list.filter(x => x.abc === c).length} produto(s)</span>`).join('')}</div>
+      <p class="hint" style="margin:0">Os produtos A merecem estoque de segurança maior e atenção diária. Os C, estoque enxuto e compras sob demanda.</p></div></section>`;
+  }
+  return o;
+}
+
+/* ====================== Importar ====================== */
+function vImportar() {
+  const pv = S.ui.preview, pc_ = S.ui.catPreview;
+  const dayz = S.lines.map(l => l.day).sort(), first = dayz[0], last = dayz[dayz.length - 1];
+  return `<div class="g11">
+  <section class="card"><header><h3>${ico('up')}Relatório de vendas do Mercado Livre</h3></header><div class="body stack">
+    <label class="drop" id="drop1"><b>Arraste a planilha de vendas (.xlsx) para cá</b><span>ou clique para escolher o arquivo. É o mesmo formato que você já baixa do Mercado Livre. Importar de novo atualiza as vendas existentes e acrescenta as novas.</span><input type="file" id="f1" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.err ? `<div class="alert bad">${ico('warn')}<div>${esc(S.ui.err)}</div></div>` : ''}
+    ${pv ? `<div class="alert ok">${ico('check')}<div><b>Arquivo lido:</b> ${esc(pv.name)}<br>${int(pv.lines.length)} linhas de venda · ${dbry(pv.first)} a ${dbry(pv.last)} · ${int(pv.novas)} novas · ${int(pv.mudou)} com mudança · ${int(pv.igual)} iguais${pv.packs ? ` · ${pv.packs} pacote(s) separados por item` : ''}<br><span class="hint">Dados pessoais dos compradores (nome, CPF, endereço) não são lidos nem guardados.</span></div></div>
+    <div style="display:flex;gap:8px"><button class="btn pri" data-act="doimport">Importar ${int(pv.novas + pv.mudou)} linha(s)</button><button class="btn" data-act="cancelimport">Descartar</button></div>` : ''}
+    ${S.ui.msg1 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg1)}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('cash')}Recebimentos (Entrada de Valores)</h3><span class="chip">opcional</span></header><div class="body stack">
+    <label class="drop" id="drop2"><b>Arraste a planilha de recebimentos aqui</b><span>As vendas que aparecerem como liberadas viram "lucro realizado". A leitura é flexível: procura números de venda e a palavra "liberação".</span><input type="file" id="f2" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.msg2 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg2)}</div></div>` : ''}
+    <p class="hint" style="margin:0">Vendas confirmadas hoje: ${int(Object.keys(S.recv).length)} por recebimentos · ${int(Object.keys(S.ok).length)} por OK manual.</p>
+  </div></section></div>
+  <section class="card"><header><h3>${ico('tag')}Lista de produtos</h3><span class="chip">opcional</span></header><div class="body stack">
+    <label class="drop" id="drop3"><b>Arraste a lista de produtos (.xlsx) aqui</b><span>Procura colunas de nome, custo de compra, estoque e IDs de anúncio (MLB…). Atualiza produtos que já existem e cria os novos.</span><input type="file" id="f3" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.err3 ? `<div class="alert bad">${ico('warn')}<div>${esc(S.ui.err3)}</div></div>` : ''}
+    ${pc_ ? `<div class="alert ok">${ico('check')}<div><b>${esc(pc_.name)}:</b> ${pc_.items.length} produto(s) · ${pc_.items.filter(i => i.p).length} serão atualizados · ${pc_.items.filter(i => !i.p).length} novos</div></div><div style="display:flex;gap:8px"><button class="btn pri" data-act="docat">Aplicar</button><button class="btn" data-act="cancelcat">Descartar</button></div>` : ''}
+    ${S.ui.msg3 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg3)}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('grid')}Base e configurações</h3></header><div class="body stack">
+    <div class="stats"><div><small>Linhas de venda</small><b class="num">${int(S.lines.length)}</b></div><div><small>Período</small><b class="num">${first ? dbr(first) + ' a ' + dbr(last) : '—'}</b></div><div><small>Origem</small><b>${S.source ? esc(S.source) : '—'}</b></div><div><small>Última importação</small><b>${S.importedAt ? esc(S.importedAt) : '—'}</b></div></div>
+    <div class="form"><label>Imposto sobre a receita (%)<input type="number" step="0.1" min="0" value="${S.cfg.tax}" data-bind="cfg_tax"></label>
+    <label>Aporte de capital inicial (R$)<input type="number" step="1" min="0" value="${S.cfg.capital}" data-bind="cfg_capital"></label>
+    <label>Perda em cancelamento<select data-bind="lossShip"><option value="1" ${S.cfg.lossShip ? 'selected' : ''}>Contar o frete retido (regra do painel atual)</option><option value="0" ${!S.cfg.lossShip ? 'selected' : ''}>Contar só se o total ficou negativo</option></select></label></div>
+    <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--fg-2)">Produtos banidos / ignorados (um por linha: parte do título ou ID do anúncio). Vendas deles somem dos cálculos.<textarea id="banned" data-bind="banned" rows="3" style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--fg);font:inherit">${esc(S.cfg.banned.join('\n'))}</textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${DEMO ? '<button class="btn" data-act="reset">Restaurar a base de exemplo</button>' : '<button class="btn" data-act="clearcache">Limpar cache deste navegador</button><span class="hint">Os dados continuam salvos na planilha; o painel os baixa de novo.</span>'}</div>
+  </div></section>`;
+}
+
+/* ====================== Planilha: conexão com o banco de dados ====================== */
+function randomToken() { const a = new Uint8Array(18); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); }
+function scriptWithToken() { return APPS_SCRIPT.replace("var TOKEN = '__TOKEN__';", "var TOKEN = '" + (S.ui.tok || Cloud.conn.token || '__TOKEN__') + "';"); }
+function vPlanilha() {
+  if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
+  const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = pendingCount();
+  const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
+  return `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
+    ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
+    <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><small>Última gravação/leitura</small><b>${Cloud.lastOk ? Cloud.lastOk.toLocaleString('pt-BR') : '—'}</b></div><div><small>Alterações aguardando envio</small><b class="num ${pend ? 'wn' : ''}">${pend}</b></div><div><small>Versão da planilha</small><b class="num">${Cloud.rev}</b></div><div><small>Dados neste navegador</small><b class="num">${int(S.lines.length)} vendas · ${S.products.length} produtos</b></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="ctest">Testar conexão</button><button class="btn" data-act="csync">Sincronizar agora</button><button class="btn" data-act="cupload" title="Grava na planilha tudo o que está neste navegador (só insere e atualiza, nunca apaga)">Enviar dados deste navegador</button></div>
+    ${S.ui.ctest ? `<div class="alert ${S.ui.ctest.ok ? 'ok' : 'bad'}">${ico(S.ui.ctest.ok ? 'check' : 'warn')}<div>${S.ui.ctest.msg.map(esc).join('<br>')}</div></div>` : ''}
+  </div></section>
+  <section class="card"><header><h3>${ico('bolt')}Conectar</h3></header><div class="body stack">
+    <label class="hint" style="display:flex;flex-direction:column;gap:5px">Token de conexão (a senha entre o painel e a planilha)<div style="display:flex;gap:8px"><input type="text" id="ctok" value="${esc(tok)}" style="flex:1" data-bind="ctok" placeholder="clique em Gerar"><button class="btn" data-act="gentoken">Gerar</button></div></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:5px">URL do Web App (termina em /exec)<input type="text" id="curl" value="${esc(c.url)}" data-bind="curl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <div style="display:flex;gap:8px"><button class="btn pri" data-act="csave">Salvar e conectar</button>${hasConn() ? '<button class="btn" data-act="cforget">Desconectar este navegador</button>' : ''}</div>
+    <p class="hint" style="margin:0">Se a URL estiver configurada na Vercel (variável PAINEL_WEBAPP_URL), pode deixar o campo da URL em branco. O token é sempre necessário.</p>
+  </div></section></div>
+  <section class="card"><header><h3>${ico('list')}Passo a passo (uma vez só)</h3></header><div class="body stack">
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>Crie uma planilha nova no Google Sheets (ex.: "Painel ML - Banco de dados").</li><li>Abra <b>Extensões &gt; Apps Script</b>, apague o código que vier e cole o script abaixo. O token já está preenchido.</li><li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b>. Em "Executar como" escolha <b>Eu</b> e em "Quem pode acessar" escolha <b>Qualquer pessoa</b>. Autorize quando o Google pedir.</li><li>Copie a URL que termina em <b>/exec</b>, cole acima e clique em <b>Salvar e conectar</b>.</li><li>Ao mudar o script no futuro, use <b>Implantar &gt; Gerenciar implantações &gt; Editar &gt; Nova versão</b>.</li></ol>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn" data-act="copyscript">Copiar script</button><span class="hint">As abas Vendas, Produtos, Movimentos, Confirmacoes, Config e Importacoes são criadas sozinhas.</span></div>
+    <textarea readonly rows="8" id="gs" style="width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--fg);font:12px ui-monospace,Menlo,Consolas,monospace">${esc(scriptWithToken())}</textarea>
+  </div></section>`;
+}
+
+/* ====================== Modais ====================== */
+const dlg = (title, body, wide) => `<div class="ov" data-act="closemodal"><div class="dlg" style="max-width:${wide ? 760 : 560}px"><div class="dh"><b>${title}</b><button class="btn sm" data-act="closemodal">Fechar</button></div><div class="db">${body}</div></div></div>`;
+function modalHtml() {
+  const m = S.ui.modal; if (!m) return '';
+  if (m.type === 'sale') {
+    const x = E.find(v => v.id === m.id); if (!x) return '';
+    const R = (l, v, cl) => `<div><span>${l}</span><b class="${cl || ''}">${v}</b></div>`;
+    return dlg('Memória de cálculo · venda ' + esc(x.id), `<div class="stack">
+      <div class="hint">${dbry(x.day)} ${esc(x.ts || '')} · ${esc(x.pname)} · ${x.units} un. ${x.manual ? '· <span class="chip">venda manual</span>' : ''} ${chipStatus(x)}</div>
+      <div class="hint">${esc(x.title)}</div>
+      <div class="res">${R('Receita de produtos', brl(x.rev))}${R('(−) Tarifa de venda do Mercado Livre', brl(-x.fee), 'neg')}${R('(−) Tarifas de envio', brl(-x.shf), 'neg')}${R('(+) Receita de envio', brl(x.shr))}${R('(±) Outros (acréscimo, descontos, estornos)', brl(x.outros))}${R('= A receber do ML (Total)', brl(x.tot))}
+      ${x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
+      ${R('= Lucro', brl(x.profit), x.profit < 0 ? 'neg' : 'pos')}${x.refunded ? '' : R('Margem sobre custo · sobre venda', pc(x.mc) + ' · ' + pc(x.mv))}${R('Dinheiro libera em', dbry(x.rel) + (x.bucket === 'prev' ? ' (' + x.left + ' dias)' : ''))}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${x.refunded && x.cancel ? `<button class="btn" data-act="unrefund" data-id="${x.id}">Desfazer estorno</button>` : ''}${!x.refunded ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Estornar / cancelar</button>` : ''}${x.refunded && !x.cancel ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Registrar prejuízo extra</button>` : ''}${x.manual ? `<button class="btn" data-act="mmanual" data-id="${x.id}">Editar</button><button class="btn" data-act="mdelete" data-id="${x.id}">Excluir</button>` : ''}</div>
+      ${x.note ? `<div class="hint">Observação: ${esc(x.note)}</div>` : ''}</div>`);
+  }
+  if (m.type === 'refund') {
+    const x = E.find(v => v.id === m.id); if (!x) return '';
+    return dlg('Estornar / cancelar venda', `<div class="stack"><div class="hint">${esc(x.pname)} · ${dbry(x.day)} · ${brl(x.rev)}</div>
+      <p style="margin:0">A venda deixa de contar como faturamento e lucro. O frete retido entra como perda (conforme sua configuração). Informe se houve outro prejuízo.</p>
+      <div class="form"><label>Prejuízo extra (R$)<input type="number" step="0.01" min="0" id="rx" value="${x.lossExtra || ''}" placeholder="0,00"></label><label>Motivo<input type="text" id="rr" value="${esc(x.lossReason)}" placeholder="ex.: produto danificado na devolução"></label></div>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="dorefund" data-id="${x.id}">Confirmar estorno</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
+  }
+  if (m.type === 'delete') return dlg('Excluir venda manual', `<div class="stack"><p style="margin:0">Excluir esta venda registrada à mão? Isso a remove da planilha e não pode ser desfeito.</p><div style="display:flex;gap:8px"><button class="btn pri" data-act="dodelete" data-id="${m.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
+  if (m.type === 'manual') {
+    const x = m.id ? E.find(v => v.id === m.id) : null, p0 = x ? x.p : S.products[0];
+    return dlg(x ? 'Editar venda manual' : 'Registrar venda manual', `<div class="stack"><div class="form">
+      <label>Data<input type="date" id="md" value="${x ? x.day : TODAY}"></label><label>Hora<input type="time" id="mt" value="${x ? x.ts : '12:00'}"></label>
+      <label>Produto<select id="mp">${S.products.filter(p => !p.archived).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Quantidade<input type="number" id="mq" min="1" step="1" value="${x ? x.units : 1}"></label>
+      <label>Preço unitário (R$)<input type="number" id="mpr" min="0" step="0.01" value="${x ? x.price : (p0 ? '' : '')}"></label>
+      <label>Comissão ML (%)<input type="number" id="mfp" min="0" step="0.1" value="${x ? r2(safeDiv(x.fee, x.rev) * 100) : 12}"></label>
+      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0"></label>
+      <label>Frete pago (R$)<input type="number" id="msh" min="0" step="0.01" value="${x ? x.shf : 0}"></label>
+      <label>Receita de envio (R$)<input type="number" id="msr" min="0" step="0.01" value="${x ? x.shr : 0}"></label></div>
+      <label class="hint" style="display:flex;flex-direction:column;gap:4px">Observação<input type="text" id="mn" value="${x ? esc(x.note) : ''}"></label>
+      <div class="res" id="mprev"></div>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="savemanual" data-id="${x ? x.id : ''}">${x ? 'Salvar alterações' : 'Registrar venda'}</button><button class="btn" data-act="closemodal">Cancelar</button></div></div>`, true);
+  }
+  if (m.type === 'move') {
+    const p = PBY[m.pid]; if (!p) return '';
+    const s = stockOf(p);
+    return dlg('Movimento de estoque · ' + esc(p.name), `<div class="stack"><div class="hint">Saldo atual: <b>${int(s.stock)} un.</b> · CMV ${brl(p.cost)}</div>
+      <div class="pills" id="mvtype">${[['compra', 'Compra'], ['contagem', 'Contagem (inventário)'], ['perda', 'Perda / avaria'], ['devolucao', 'Devolução ao estoque'], ['ajuste', 'Ajuste manual']].map(([k, l]) => `<button data-act="mvt" data-k="${k}" class="${(m.kind || 'compra') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="form"><label>Data<input type="date" id="vd" value="${TODAY}"></label>
+      <label>${(m.kind || 'compra') === 'contagem' ? 'Quantidade contada agora' : (m.kind === 'ajuste' ? 'Quantidade (+ entra, − sai)' : 'Quantidade')}<input type="number" id="vq" step="1" ${(m.kind || 'compra') === 'ajuste' ? '' : 'min="0"'}></label>
+      ${(m.kind || 'compra') === 'compra' ? `<label>Custo unitário (R$)<input type="number" id="vc" min="0" step="0.01" value="${p.cost || ''}"></label>` : ''}
+      <label>Observação<input type="text" id="vn" placeholder="${(m.kind || 'compra') === 'compra' ? 'ex.: fornecedor, nota fiscal' : ''}"></label></div>
+      ${(m.kind || 'compra') === 'contagem' ? '<p class="hint" style="margin:0">O painel lança a diferença entre a contagem e o saldo atual como ajuste, e o Kardex guarda o registro.</p>' : ''}
+      ${(m.kind || 'compra') === 'compra' ? '<label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="vu" checked> atualizar o CMV do produto para este custo</label>' : ''}
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="savemove" data-id="${p.id}">Registrar</button><button class="btn" data-act="closemodal">Cancelar</button></div></div>`);
+  }
+  return '';
+}
+function manualPreview() {
+  const g = id => { const e = document.getElementById(id); return e ? Number(e.value) || 0 : 0; };
+  const p = PBY[(document.getElementById('mp') || {}).value]; if (!p) return;
+  const q = g('mq'), rev = q * g('mpr'), fee = rev * g('mfp') / 100 + g('mfx'), tot = rev - fee - g('msh') + g('msr'), cmv = p.cost * q, tx = rev * S.cfg.tax / 100, pf = tot - cmv - tx;
+  const el = document.getElementById('mprev'); if (!el) return;
+  el.innerHTML = `<div><span>Receita</span><b>${brl(rev)}</b></div><div><span>(−) Tarifas e frete (+ receita de envio)</span><b class="neg">${brl(tot - rev)}</b></div><div><span>= A receber</span><b>${brl(tot)}</b></div><div><span>(−) CMV ${brl(cmv)} · imposto ${brl(tx)}</span><b class="neg">${brl(-(cmv + tx))}</b></div><div><span><b>= Lucro</b></span><b class="${pf < 0 ? 'neg' : 'pos'}">${brl(pf)}</b></div>`;
+}
+
+/* ====================== estrutura da página ====================== */
+const ROUTES = {
+  visao: ['Visão geral', 'grid', vVisao], produtos: ['Lucro por produto', 'tag', vProdutos], vendas: ['Histórico de vendas', 'list', vVendas], estoque: ['Controle de estoque', 'box', vEstoque],
+  estatistica: ['Estatística e reposição', 'trend', vEstatistica], importar: ['Importe do Mercado Livre', 'up', vImportar], planilha: ['Planilha (banco de dados)', 'cash', vPlanilha], calculadora: ['Calculadora ML', 'calc', vCalc]
+};
+const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
+const HREV = { visao: 'visao-geral' };
+function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
+function statusHtml() {
+  const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const n = pendingCount();
+  const m = { demo: ['Demonstração', ''], off: ['Sem planilha conectada', 'warn'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando ' + n + ' alteração(ões)…', 'warn'], ok: ['Salvo na planilha' + (t ? ' · ' + t : ''), 'good'], error: ['Erro ao sincronizar' + (n ? ' · ' + n + ' pendente(s)' : ''), 'bad'] }[Cloud.status] || ['', ''];
+  return `<a class="chip ${m[1]}" href="#planilha" title="${esc(Cloud.err || 'Estado da conexão com a planilha')}">${m[0]}</a>`;
+}
+function renderStatus() { $$('.cstat').forEach(e => { e.innerHTML = statusHtml(); }); }
+function renderSide() {
+  const item = k => `<a class="nav ${S.ui.route === k ? 'on' : ''}" href="#${HREV[k] || k}">${ico(ROUTES[k][1])}<span>${ROUTES[k][0]}</span>${k === 'estatistica' && statsAll().list.some(x => x.status === 'comprar' || x.status === 'ruptura') ? '<span class="badge">!</span>' : ''}</a>`;
+  const dayz = S.lines.map(l => l.day).sort(), withCost = S.products.filter(p => p.cost > 0).length;
+  $('#side').innerHTML = `<div class="brand"><i>${ico('bolt', 15)}</i><span>Painel ML</span></div>
+  <div class="grp"><h6>Gestão</h6>${['visao', 'produtos', 'vendas', 'estoque', 'estatistica'].map(item).join('')}</div>
+  <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
+  <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
+  <div class="cstat">${statusHtml()}</div>
+  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span></div>`;
+}
+const inRange = x => inR(x, range());
+function renderTop() {
+  const u = S.ui, rt = ROUTES[u.route];
+  const P = [['hoje', 'Hoje'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['tudo', 'Tudo'], ['custom', 'Período']];
+  const showP = ['visao', 'produtos', 'vendas'].includes(u.route);
+  $('#top').innerHTML = `<h1>${ico(rt[1], 18)}${rt[0]}</h1>
+  ${u.route === 'vendas' ? `<div class="search">${ico('search', 15)}<input id="q" type="text" placeholder="Buscar venda, produto ou estado…" value="${esc(u.q)}" data-bind="q"></div>` : ''}
+  ${showP ? `<div class="seg">${P.map(([k, l]) => `<button data-act="ui" data-k="period" data-v="${k}" class="${u.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="dates ${u.period === 'custom' ? 'show' : ''}"><input type="date" id="df" data-bind="from" value="${u.from}"><span class="hint">até</span><input type="date" id="dt" data-bind="to" value="${u.to}"></div>` : ''}
+  <span class="cstat">${statusHtml()}</span>
+  <button class="btn" data-act="theme" title="Alternar tema">${ico('sun', 15)}</button>
+  <a class="btn pri" href="#importar">${ico('up', 15)}Importar</a>`;
+}
+let lastRoute = null;
+function render(keepScroll) {
+  compute();
+  S.ui.route = route();
+  const sy = window.scrollY, ae = document.activeElement, aid = ae && ae.id;
+  renderSide(); renderTop();
+  $('#page').innerHTML = ROUTES[S.ui.route][2]();
+  $('#modal').innerHTML = modalHtml();
+  if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+  document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
+  drawCharts(); bindDrops();
+  if (keepScroll || lastRoute === S.ui.route) window.scrollTo(0, sy); else window.scrollTo(0, 0);
+  lastRoute = S.ui.route;
+  if (aid && $('#' + aid) && aid !== 'q') { try { $('#' + aid).focus(); } catch (e) { /* ignora */ } }
+}
+
+/* ====================== importação ====================== */
+function readFile(file) {
+  return new Promise((res, rej) => {
+    if (typeof XLSX === 'undefined') { rej(new Error('A biblioteca de leitura de Excel não carregou. Verifique a conexão e recarregue a página.')); return; }
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Não consegui abrir o arquivo.'));
+    fr.onload = () => { try { const wb = XLSX.read(fr.result, { type: 'array' }); res(wb.SheetNames.map(n => ({ name: n, m: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) }))); } catch (e) { rej(new Error('Arquivo ilegível: ' + e.message)); } };
+    fr.readAsArrayBuffer(file);
+  });
+}
+const SAME_F = ['st', 'units', 'rev', 'fee', 'shr', 'shf', 'tot', 'disc', 'ref', 'sur', 'inst', 'lid', 'title'];
+async function onSales(file) {
+  S.ui.err = ''; S.ui.preview = null; S.ui.msg1 = '';
+  try {
+    const sheets = await readFile(file); let lines = null, err;
+    for (const sh of sheets) { try { lines = parseMatrix(sh.m); if (lines.length) break; } catch (e) { err = e; } }
+    if (!lines || !lines.length) throw err || new Error('Nenhuma venda encontrada no arquivo.');
+    const have = new Map(S.lines.map(l => [l.id, l])), days = lines.map(l => l.day).sort();
+    let novas = 0, mudou = 0, igual = 0;
+    lines.forEach(l => { const o = have.get(l.id); if (!o) novas++; else if (SAME_F.some(k => String(o[k]) !== String(l[k]))) mudou++; else igual++; });
+    S.ui.preview = { name: file.name, lines, first: days[0], last: days[days.length - 1], novas, mudou, igual, packs: lines.packs || 0 };
+  } catch (e) { S.ui.err = e.message; }
+  render(true);
+}
+async function onRecv(file) {
+  S.ui.msg2 = '';
+  try {
+    const sheets = await readFile(file), ids = new Set(S.lines.map(l => l.id)); let found = 0, rel = 0;
+    for (const sh of sheets) for (const row of sh.m) {
+      const txt = norm(row.join(' '));
+      const idm = (row.map(String).join(' ').match(/\d{13,20}/g) || []).filter(i => ids.has(i));
+      if (!idm.length) continue; found++;
+      if (/libera|disponivel|pago|aprovado/.test(txt) && !/cancel|estorn|devol|reembols/.test(txt)) { idm.forEach(i => { if (!S.recv[i]) { S.recv[i] = 1; pushConfirm(i, 'recv', true); } }); rel++; }
+    }
+    S.ui.msg2 = found ? `${found} linha(s) com número de venda conhecido; ${rel} marcada(s) como liberada(s) e agora contam como lucro realizado.` : 'Não encontrei números de venda conhecidos nessa planilha. Se o formato for diferente, me envie um exemplo para ajustar a leitura.';
+    cacheSave();
+  } catch (e) { S.ui.msg2 = e.message; }
+  render(true);
+}
+async function onCatalog(file) {
+  S.ui.err3 = ''; S.ui.catPreview = null; S.ui.msg3 = '';
+  try {
+    const sheets = await readFile(file), items = [];
+    for (const sh of sheets) {
+      const h = sh.m.findIndex((r, i) => i < 12 && (r || []).some(c => /nome|produto|titulo|descri/.test(norm(c))));
+      if (h < 0) continue;
+      const H = sh.m[h].map(norm), ix = re => H.findIndex(c => re.test(c));
+      const cn = ix(/nome|produto|titulo|descri/), cc = ix(/custo|compra|cmv/), cs = ix(/estoque|qtd|quantidade/);
+      for (const r of sh.m.slice(h + 1)) {
+        const name = String(r[cn] || '').trim(); if (!name) continue;
+        const ids = (r.map(String).join(' ').match(/MLB[U]?\d+/gi) || []).map(s => s.toUpperCase());
+        const it = { name, cost: cc >= 0 ? num(r[cc]) : null, stock: cs >= 0 ? num(r[cs]) : null, ids };
+        it.p = S.products.find(p => ids.some(i => p.listings.includes(i)) || norm(p.name) === norm(name)) || null; items.push(it);
+      }
+    }
+    if (!items.length) throw new Error('Não encontrei uma coluna de nome/produto nessa planilha.');
+    S.ui.catPreview = { name: file.name, items };
+  } catch (e) { S.ui.err3 = e.message; }
+  render(true);
+}
+function bindDrops() {
+  [['drop1', 'f1', onSales], ['drop2', 'f2', onRecv], ['drop3', 'f3', onCatalog]].forEach(([d, f, fn]) => {
+    const dz = document.getElementById(d), fi = document.getElementById(f); if (!dz) return;
+    fi.addEventListener('change', () => { if (fi.files[0]) fn(fi.files[0]); });
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+    dz.addEventListener('drop', e => { const f0 = e.dataTransfer && e.dataTransfer.files[0]; if (f0) fn(f0); });
+  });
+}
+
+/* ====================== ações ====================== */
+const findLine = id => S.lines.find(l => l.id === id);
+const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+function saveManual(id) {
+  const p = PBY[val('mp')], q = Math.max(1, Math.round(Number(val('mq')) || 1)), price = Number(val('mpr')) || 0, day = val('md');
+  if (!p || !day || price <= 0) { S.ui.mErr = 'Informe produto, data e preço.'; alert_('Informe produto, data e preço unitário.'); return false; }
+  const rev = r2(q * price), fee = r2(rev * (Number(val('mfp')) || 0) / 100 + (Number(val('mfx')) || 0)), shf = r2(Number(val('msh')) || 0), shr = r2(Number(val('msr')) || 0);
+  const old = id && findLine(id);
+  const l = Object.assign(old || { sku: '', uf: '', env: '', ads: 0, clm: 0, pack: 0, sur: 0, inst: 0, disc: 0, ref: 0, cancel: 0, lossExtra: 0, lossReason: '' },
+    { id: id || 'M' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), day, ts: val('mt') || '', st: 'Venda manual', units: q, rev, fee, shr, shf, tot: r2(rev - fee - shf + shr), lid: p.listings[0] || '(manual)', title: p.name, price, manual: 1, note: val('mn') });
+  if (!old) S.lines.push(l);
+  pushLine(l); return true;
+}
+function alert_(msg) { S.ui.toast = msg; clearTimeout(alert_.t); alert_.t = setTimeout(() => { S.ui.toast = ''; const t = $('#toast'); if (t) t.hidden = true; }, 4000); const t = $('#toast'); if (t) { t.textContent = msg; t.hidden = false; } }
+function copyText(txt, el) {
+  const done = () => alert_('Copiado.');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => { if (el) { el.select(); } alert_('Selecione o texto e copie com Ctrl+C.'); });
+  else { if (el) el.select(); alert_('Selecione o texto e copie com Ctrl+C.'); }
+}
+function setMoveKind(k) { S.ui.modal = Object.assign({}, S.ui.modal, { kind: k }); }
+async function act(a, t) {
+  const u = S.ui, id = t.dataset.id;
+  switch (a) {
+    case 'ui': u[t.dataset.k] = t.dataset.v; if (t.dataset.k === 'period' && t.dataset.v === 'custom' && !u.from) { u.from = dadd(E.anchor, -29); u.to = E.anchor; } break;
+    case 'ok': { const on = !S.ok[id]; if (on) S.ok[id] = 1; else delete S.ok[id]; pushConfirm(id, 'ok', on); break; }
+    case 'okday': E.filter(x => x.day === t.dataset.k && x.bucket === 'prev').forEach(x => { S.ok[x.id] = 1; pushConfirm(x.id, 'ok', true); }); break;
+    case 'more': u.more[t.dataset.k] = 1; break;
+    case 'day': u.open[t.dataset.k] = u.open[t.dataset.k] ? 0 : 1; break;
+    case 'pick': u.prod = u.prod === id ? '' : id; break;
+    case 'spick': u.sprod = id; break;
+    case 'goprod': u.prod = id; break;
+    case 'vloss': u.vstatus = 'perda'; break;
+    case 'theme': { const cur = document.documentElement.getAttribute('data-theme'); const dark = cur ? cur === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches; document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark'); try { localStorage.setItem('pml.theme', dark ? 'light' : 'dark'); } catch (_) { /* ignora */ } drawCharts(); return; }
+    case 'newprod': { const p = { id: uid(), key: '', name: 'Novo produto', cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); pushProduct(p); break; }
+    case 'archive': { const p = PBY[id]; if (p) { p.archived = p.archived ? 0 : 1; pushProduct(p); } break; }
+    case 'kardex': u.kprod = u.kprod === id || !id ? '' : id; break;
+    case 'move': u.modal = { type: 'move', pid: id, kind: 'compra' }; break;
+    case 'mvt': setMoveKind(t.dataset.k); break;
+    case 'savemove': {
+      const p = PBY[id], k = (u.modal && u.modal.kind) || 'compra', q = Number(val('vq')), d = val('vd') || TODAY;
+      if (!p || !isFinite(q) || val('vq') === '' || (k !== 'ajuste' && k !== 'contagem' && q <= 0) || (k === 'contagem' && q < 0)) { alert_('Informe uma quantidade válida.'); return; }
+      let qty = q, type = k;
+      if (k === 'contagem') { qty = q - stockOf(p).stock; type = 'ajuste'; if (qty === 0) { alert_('A contagem já bate com o saldo. Nada a ajustar.'); return; } }
+      if (k === 'perda') qty = -Math.abs(q);
+      const cost = k === 'compra' ? Number(val('vc')) || 0 : 0, note = (k === 'contagem' ? 'contagem física de ' + q + ' un.' + (val('vn') ? ' · ' : '') : '') + val('vn');
+      const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: id, date: d, type, qty, cost, note };
+      S.moves.push(m); pushMove(m);
+      if (k === 'compra' && cost > 0 && $('#vu') && $('#vu').checked && p.cost !== cost) { p.cost = cost; pushProduct(p); }
+      u.modal = null; break;
+    }
+    case 'delmove': S.moves = S.moves.filter(m => m.id !== id); qDel('Movimentos', id); break;
+    case 'usecmp': { const p = PBY[id], s = stockOf(p); const w = sum(s.buys, m => m.qty * m.cost) / (sum(s.buys, m => m.qty) || 1); if (w > 0) { p.cost = r2(w); pushProduct(p); } break; }
+    case 'sale': u.modal = { type: 'sale', id }; break;
+    case 'newmanual': u.modal = { type: 'manual', id: '' }; break;
+    case 'mmanual': u.modal = { type: 'manual', id }; break;
+    case 'savemanual': if (!saveManual(id)) return; u.modal = null; break;
+    case 'mrefund': u.modal = { type: 'refund', id }; break;
+    case 'dorefund': { const l = findLine(id); if (l) { l.cancel = 1; l.lossExtra = Math.max(0, Number(val('rx')) || 0); l.lossReason = val('rr'); pushLine(l); } u.modal = null; break; }
+    case 'unrefund': { const l = findLine(id); if (l) { l.cancel = 0; l.lossExtra = 0; l.lossReason = ''; pushLine(l); } u.modal = null; break; }
+    case 'mdelete': u.modal = { type: 'delete', id }; break;
+    case 'dodelete': { const l = findLine(id); if (l && l.manual) { S.lines = S.lines.filter(v => v.id !== id); qDel('Vendas', id); } u.modal = null; break; }
+    case 'closemodal': u.modal = null; break;
+    case 'doimport': {
+      const pv = u.preview; if (!pv) return;
+      const m = new Map(S.lines.map(l => [l.id, l])), changed = [];
+      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
+        if (!o || SAME_F.some(k => String(o[k]) !== String(row[k]))) { m.set(n.id, row); changed.push(row); } });
+      S.lines = [...m.values()]; S.source = pv.name; S.importedAt = new Date().toLocaleString('pt-BR');
+      changed.forEach(pushLine);
+      const impAt = new Date().toISOString();
+      qUp('Importacoes', impAt, { at: impAt, file: pv.name, novas: pv.novas, atualizadas: pv.mudou, linhas: pv.lines.length });
+      u.msg1 = `Importação concluída: ${pv.novas} nova(s) e ${pv.mudou} atualizada(s).` + (hasConn() ? ' Salvando na planilha…' : ''); u.preview = null; break;
+    }
+    case 'cancelimport': u.preview = null; break;
+    case 'docat': {
+      const pv = u.catPreview; if (!pv) return; let nw = 0, up = 0;
+      pv.items.forEach(it => {
+        let p = it.p;
+        if (!p) { p = { id: uid(), key: titleKey(it.name), name: it.name, cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); nw++; } else up++;
+        if (it.cost != null && it.cost > 0) p.cost = it.cost; if (it.stock != null) p.stock = it.stock;
+        it.ids.forEach(i => { if (!p.listings.includes(i)) { S.products.forEach(q => { q.listings = q.listings.filter(x => x !== i); }); p.listings.push(i); } });
+        pushProduct(p);
+      });
+      S.products.forEach(pushProduct); u.msg3 = `${nw} produto(s) criado(s) e ${up} atualizado(s).`; u.catPreview = null; break;
+    }
+    case 'cancelcat': u.catPreview = null; break;
+    case 'reset': if (DEMO) { try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } location.reload(); return; } break;
+    case 'clearcache': try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } location.reload(); return;
+    case 'calcmode': u.calc.mode = t.dataset.v; break;
+    case 'fix6': u.calc.fixed = 6; break;
+    /* conexão com a planilha */
+    case 'gentoken': u.tok = randomToken(); { const e = $('#ctok'); if (e) e.value = u.tok; } break;
+    case 'csave': {
+      const tok = (val('ctok') || '').trim(), url = (val('curl') || '').trim();
+      if (!tok) { alert_('Gere ou informe o token.'); return; }
+      Cloud.conn = { url, token: tok }; lsSet('pml.conn', Cloud.conn); u.tok = ''; u.ctest = null; Cloud.loaded = false;
+      render(true); await runTest(true); return;
+    }
+    case 'cforget': Cloud.conn = { url: '', token: '' }; lsSet('pml.conn', Cloud.conn); Cloud.loaded = false; Cloud.status = 'off'; Cloud.err = ''; break;
+    case 'ctest': render(true); await runTest(false); return;
+    case 'csync': if (hasConn()) { setStatus('syncing'); if (Cloud.loaded) await cloudFlush(true); if (await cloudLoad({ force: false })) alert_('Sincronizado.'); } render(true); return;
+    case 'cupload': {
+      S.lines.forEach(pushLine); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); pushCfg();
+      Cloud.loaded = true; await cloudFlush(true); render(true); return;
+    }
+    case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
+    default: return;
+  }
+  cacheSave(); render(true);
+}
+async function runTest(thenLoad) {
+  const msg = []; let ok = true;
+  try {
+    const p = await api('ping'); msg.push('Conexão com o Apps Script: ok (versão ' + p.version + ').');
+    const s = await api('selftest'); msg.push(s.ok ? 'Gravar, ler e apagar na planilha: ok.' : 'Autoteste falhou: ' + JSON.stringify(s)); ok = !!s.ok;
+    if (ok && thenLoad) { const had = S.lines.length; const r = await cloudLoadFirst(); msg.push(r); }
+  } catch (e) { ok = false; msg.push(e.message); setStatus('error', e.message); }
+  S.ui.ctest = { ok, msg }; render(true);
+}
+async function cloudLoadFirst() {
+  const local = { lines: S.lines.length, products: S.products.length };
+  const ok = await cloudLoad({ force: true });
+  if (!ok) return 'Não consegui ler os dados da planilha: ' + Cloud.err;
+  startPolling();
+  return S.lines.length || S.products.length ? `Dados carregados da planilha: ${S.lines.length} vendas, ${S.products.length} produtos.` + (Cloud.unsynced ? ' Os dados que estavam só neste navegador foram mantidos; use "Enviar dados deste navegador" para gravá-los.' : '') : (local.lines ? 'Planilha vazia. Use "Enviar dados deste navegador" para gravar o que você já tem aqui.' : 'Planilha vazia e pronta para receber a primeira importação.');
+}
+
+/* ====================== eventos ====================== */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  if (t.dataset.act === 'closemodal' && t.classList.contains('ov') && e.target !== t) return;
+  if (t.tagName === 'INPUT' && t.type !== 'checkbox') return;
+  act(t.dataset.act, t);
+});
+document.addEventListener('change', e => {
+  const t = e.target.closest('[data-bind]'); if (!t) return;
+  const b = t.dataset.bind, v = t.value, u = S.ui, p = t.dataset.id && PBY[t.dataset.id];
+  switch (b) {
+    case 'vprod': u.vprod = v; break;
+    case 'from': u.from = v; break;
+    case 'to': u.to = v; break;
+    case 'showArch': u.showArch = t.checked; break;
+    case 'pname': if (p) { p.name = v.trim() || p.name; pushProduct(p); } break;
+    case 'pcost': if (p) { p.cost = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pstock': if (p) { p.stock = +v || 0; pushProduct(p); } break;
+    case 'pmin': if (p) { p.min = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pevery': if (p) { p.every = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'plead': if (p) { p.lead = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pcover': if (p) { p.cover = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'relink': { const l = t.dataset.l, to = PBY[v], touched = new Set(); S.products.forEach(q => { if (q.listings.includes(l)) { q.listings = q.listings.filter(x => x !== l); touched.add(q); } }); if (to) { to.listings.push(l); touched.add(to); } touched.forEach(pushProduct); break; }
+    case 'calc': u.calc[t.dataset.k] = t.type === 'number' ? (v === '' ? '' : +v) : v; break;
+    case 'calcprod': { const q = PBY[v]; if (q) { const L = E.filter(x => x.pid === q.id && !x.refunded), au = sum(L, x => x.units) || 1; u.calc.buy = q.cost; u.calc.ship = r2(sum(L, x => x.shf - x.shr) / au); u.calc.sale = r2(sum(L, x => x.rev) / au); } break; }
+    case 'cfg_tax': S.cfg.tax = Math.max(0, +v || 0); pushCfg(); break;
+    case 'cfg_capital': S.cfg.capital = Math.max(0, +v || 0); pushCfg(); break;
+    case 'cfg_win': S.cfg.win = +v || 30; pushCfg(); break;
+    case 'cfg_lead': S.cfg.lead = Math.max(1, +v || 15); pushCfg(); break;
+    case 'cfg_cover': S.cfg.cover = Math.max(1, +v || 30); pushCfg(); break;
+    case 'cfg_service': S.cfg.service = +v || 95; pushCfg(); break;
+    case 'lossShip': S.cfg.lossShip = v === '1'; pushCfg(); break;
+    case 'banned': S.cfg.banned = v.split('\n').map(s => s.trim()).filter(Boolean); pushCfg(); break;
+    case 'ctok': u.tok = v.trim(); return;
+    case 'curl': return;
+    default: return;
+  }
+  cacheSave(); render(true);
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.bind === 'q') { S.ui.q = t.value; clearTimeout(window.__qt); window.__qt = setTimeout(() => { const pos = t.selectionStart; cacheSave(); render(true); const n = $('#q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 220); }
+  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+});
+addEventListener('hashchange', () => render());
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && pendingCount()) cloudFlush(); });
+addEventListener('beforeunload', e => { if (hasConn() && pendingCount()) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.ui.modal) { S.ui.modal = null; render(true); } });
+try { const th = localStorage.getItem('pml.theme'); if (th) document.documentElement.setAttribute('data-theme', th); } catch (e) { /* ignora */ }
+
+/* ====================== partida ====================== */
+(async function boot() {
+  const had = cacheLoad();
+  if (DEMO && !had) {
+    S.lines = parseMatrix([RAW.header, ...RAW.rows]).map(l => Object.assign(l, { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' }));
+    S.products = SEED.products.map(p => Object.assign({ lead: 0, cover: 0, archived: 0 }, p)); S.cfg.tax = SEED.tax; S.source = 'exemplo (planilha de 01/12)';
+  }
+  S.lines.forEach(l => { NUMF.forEach(k => { if (typeof l[k] !== 'number') l[k] = 0; }); STRF.forEach(k => { if (typeof l[k] !== 'string') l[k] = l[k] == null ? '' : String(l[k]); }); });
+  if (!location.hash && !DEMO && !hasConn() && !S.lines.length) location.hash = '#planilha';
+  render();
+  if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) cloudFlush(); }
+})();
+
+</script>

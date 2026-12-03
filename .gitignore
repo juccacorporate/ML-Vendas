@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Painel ML: dados reais nunca vao para o repositorio publico
+painel-novo/
+painel-src/seed.json
+painel-src/demo.html
+*.xlsx

@@ -12,6 +12,10 @@
       "destination": "/api/$1"
     },
     {
+      "source": "/painel",
+      "destination": "/painel/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
