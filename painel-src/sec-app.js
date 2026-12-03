@@ -21,7 +21,7 @@ function renderSide() {
   <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
   <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
   <div class="cstat">${statusHtml()}</div>
-  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span></div>`;
+  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span><span class="hint" title="Versão do painel: todos os navegadores devem mostrar a mesma">versão ${esc(BUILD)}</span></div>`;
 }
 const inRange = x => inR(x, range());
 function renderTop() {
@@ -42,7 +42,9 @@ function render(keepScroll) {
   S.ui.route = route();
   const sy = window.scrollY, ae = document.activeElement, aid = ae && ae.id;
   renderSide(); renderTop();
-  $('#page').innerHTML = ROUTES[S.ui.route][2]();
+  const offWarn = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Este navegador não está conectado à planilha.</b> Os números abaixo são uma cópia antiga guardada só neste navegador e podem estar errados (sem custos, sem estoque, sem baixas). <a class="link" href="#planilha">Conectar agora</a> ou abra o <b>link de acesso</b> gerado em um navegador já conectado (Planilha → Usar em outro navegador).</div></div>` : '';
+  const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Há uma versão nova do painel.</b> <button class="btn sm pri" data-act="reload">Atualizar agora</button></div></div>` : '';
+  $('#page').innerHTML = newVer + offWarn + ROUTES[S.ui.route][2]();
   $('#modal').innerHTML = modalHtml();
   if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
   document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
@@ -238,6 +240,8 @@ async function act(a, t) {
       qUpMany('Vendas', S.lines.map(l => [l.id, lineToRow(l)])); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); Object.keys(S.auto).forEach(i => { if (!S.ok[i] && !S.recv[i]) pushConfirm(i, 'auto', true); }); pushCfg();
       Cloud.loaded = true; await cloudFlush(true); render(true); return;
     }
+    case 'copylink': copyText(accessLink(), $('#alink')); return;
+    case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
   }
@@ -319,8 +323,31 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.ui.modal
 try { const th = localStorage.getItem('pml.theme'); if (th) document.documentElement.setAttribute('data-theme', th); } catch (e) { /* ignora */ }
 
 /* ====================== partida ====================== */
+function accessLink() { return location.origin + location.pathname + '#acesso=' + btoa(unescape(encodeURIComponent(JSON.stringify({ u: Cloud.conn.url, t: Cloud.conn.token })))); }
+// abre o painel já conectado: o link (gerado em um navegador conectado) traz URL e token no fragmento (#), que não vai para o servidor
+function takeAccessLink() {
+  const m = location.hash.match(/^#acesso=([A-Za-z0-9+/=]+)/); if (!m) return false;
+  history.replaceState(null, '', location.pathname + '#visao-geral');
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    if (!o || !o.t) return false;
+    Cloud.conn = { url: String(o.u || ''), token: String(o.t) }; lsSet('pml.conn', Cloud.conn);
+    try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } // a cópia local antiga é descartada: a planilha é a fonte da verdade
+    return true;
+  } catch (e) { return false; }
+}
+async function checkBuild() {
+  if (DEMO || S.newBuild) return;
+  try {
+    const t = await (await fetch(location.pathname, { cache: 'no-store' })).text(), m = t.match(/const BUILD = "([^"]+)"/);
+    if (m && m[1] !== BUILD) { S.newBuild = m[1]; render(true); }
+  } catch (e) { /* sem rede: tenta depois */ }
+}
+setInterval(checkBuild, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
 (async function boot() {
-  const had = cacheLoad();
+  const linked = !DEMO && takeAccessLink();
+  const had = linked ? false : cacheLoad();
   if (DEMO && !had) {
     S.lines = parseMatrix([RAW.header, ...RAW.rows]).map(l => Object.assign(l, { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' }));
     S.products = SEED.products.map(p => Object.assign({ lead: 0, cover: 0, archived: 0 }, p)); S.cfg.tax = SEED.tax; S.source = 'exemplo (planilha de 01/12)';

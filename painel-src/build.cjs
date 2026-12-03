@@ -106,6 +106,8 @@ if (demoIdx > 0) {
 html = rep(html, 'const RAW = /*__RAW__*/null;', 'const RAW = ' + raw.replace(/\$/g, '$$$$') + ';');
 html = rep(html, 'const SEED = /*__SEED__*/null;', 'const SEED = ' + seed.replace(/\$/g, '$$$$') + ';');
 const gs = fs.readFileSync(path.join(dir, '..', 'painel-backend', 'Code.gs'), 'utf8').split(String.fromCharCode(13)).join('');
+const BUILD = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + (demoIdx > 0 ? ' demo' : '');
+html = html.replace('const SEED = ', () => 'const BUILD = ' + JSON.stringify(BUILD) + ';\nconst SEED = ');
 html = html.replace('const SEED = ', () => 'const APPS_SCRIPT = ' + JSON.stringify(gs).replace(/<\/script/gi, '<\\/script') + ';\nconst SEED = ');
 html = html.replace(/<title>[^<]*<\/title>/, '<title>Painel ML</title>');
 if (demoIdx <= 0) html = html.replace('<title>Painel ML</title>', '<title>Painel ML</title>\n<meta name="robots" content="noindex,nofollow">');
