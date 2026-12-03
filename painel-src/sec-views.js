@@ -214,7 +214,7 @@ function modalHtml() {
       <div class="hint">${dbry(x.day)} ${esc(x.ts || '')} · ${esc(x.pname)} · ${x.units} un. ${x.manual ? '· <span class="chip">venda manual</span>' : ''} ${chipStatus(x)}</div>
       <div class="hint">${esc(x.title)}</div>
       <div class="res">${R('Receita de produtos', brl(x.rev))}${R('(−) Tarifa de venda do Mercado Livre', brl(-x.fee), 'neg')}${R('(−) Tarifas de envio', brl(-x.shf), 'neg')}${R('(+) Receita de envio', brl(x.shr))}${R('(±) Outros (acréscimo, descontos, estornos)', brl(x.outros))}${R('= A receber do ML (Total)', brl(x.tot))}
-      ${x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
+      ${x.ign ? R('Ignorada: o anúncio não tem produto no Controle de estoque', 'não entra em faturamento nem lucro') : x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
       ${R('= Lucro', brl(x.profit), x.profit < 0 ? 'neg' : 'pos')}${x.refunded ? '' : R('Margem sobre custo · sobre venda', pc(x.mc) + ' · ' + pc(x.mv))}${R('Dinheiro libera em', dbry(x.rel) + (x.bucket === 'prev' ? ' (' + x.left + ' dias)' : ''))}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${x.refunded && x.cancel ? `<button class="btn" data-act="unrefund" data-id="${x.id}">Desfazer estorno</button>` : ''}${!x.refunded ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Estornar / cancelar</button>` : ''}${x.refunded && !x.cancel ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Registrar prejuízo extra</button>` : ''}${x.manual ? `<button class="btn" data-act="mmanual" data-id="${x.id}">Editar</button><button class="btn" data-act="mdelete" data-id="${x.id}">Excluir</button>` : ''}</div>
       ${x.note ? `<div class="hint">Observação: ${esc(x.note)}</div>` : ''}</div>`);
@@ -230,7 +230,7 @@ function modalHtml() {
     const p = PBY[m.id]; if (!p) return '';
     const nm = S.moves.filter(v => v.pid === p.id).length, nv = E.filter(x => x.pid === p.id).length;
     return dlg('Excluir produto', `<div class="stack"><p style="margin:0">Excluir <b>${esc(p.name)}</b> do cadastro?</p>
-      <ul class="hint" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Sai da aba Produtos da planilha${nm ? ', junto com ' + nm + ' movimento(s) de estoque' : ''}.</li><li>As ${int(nv)} venda(s) continuam no histórico, sem produto vinculado (sem CMV).</li><li>${p.listings.length ? 'O(s) anúncio(s) ' + p.listings.map(esc).join(', ') + ' não serão recadastrados nas próximas importações. Para voltar a controlar, vincule em "Anúncios vinculados a produtos".' : 'Não há anúncio vinculado.'}</li></ul>
+      <ul class="hint" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Sai da aba Produtos da planilha${nm ? ', junto com ' + nm + ' movimento(s) de estoque' : ''}.</li><li>As ${int(nv)} venda(s) continuam no histórico, marcadas como <b>ignoradas</b> (não contam em faturamento nem lucro).</li><li>${p.listings.length ? 'O(s) anúncio(s) ' + p.listings.map(esc).join(', ') + ' não serão recadastrados nas próximas importações. Para voltar a controlar, vincule em "Anúncios vinculados a produtos".' : 'Não há anúncio vinculado.'}</li></ul>
       <p class="hint" style="margin:0">Se só quer tirar da lista, use <b>Arquivar</b>. A exclusão não pode ser desfeita.</p>
       <div style="display:flex;gap:8px"><button class="btn pri" data-act="dopdel" data-id="${p.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
   }
@@ -242,8 +242,9 @@ function modalHtml() {
       <label>Produto<select id="mp">${S.products.filter(p => !isArch(p)).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       <label>Quantidade<input type="number" id="mq" min="1" step="1" value="${x ? x.units : 1}"></label>
       <label>Preço unitário (R$)<input type="number" id="mpr" min="0" step="0.01" value="${x ? x.price : (p0 ? '' : '')}"></label>
+      <label>Tipo de anúncio<select id="mft">${[['classic', 'Clássico (12%)'], ['premium', 'Premium (17%)'], ['custom', 'Personalizado'], ['none', 'Sem tarifa (0%)']].map(([k, l]) => `<option value="${k}" ${(x ? 'custom' : 'classic') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Comissão ML (%)<input type="number" id="mfp" min="0" step="0.1" value="${x ? r2(safeDiv(x.fee, x.rev) * 100) : 12}"></label>
-      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0"></label>
+      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0" title="Clássico/Premium abaixo de R$ 79: R$ ${nf2.format(FEE_FIX)} por unidade"></label>
       <label>Frete pago (R$)<input type="number" id="msh" min="0" step="0.01" value="${x ? x.shf : 0}"></label>
       <label>Receita de envio (R$)<input type="number" id="msr" min="0" step="0.01" value="${x ? x.shr : 0}"></label></div>
       <label class="hint" style="display:flex;flex-direction:column;gap:4px">Observação<input type="text" id="mn" value="${x ? esc(x.note) : ''}"></label>
@@ -265,8 +266,16 @@ function modalHtml() {
   }
   return '';
 }
+// tarifa padrão da venda manual (o relatório do ML já traz a tarifa real das vendas importadas)
+const FEE_PCT = { classic: 12, premium: 17, none: 0 }, FEE_FIX = 6, FEE_FIX_MAX = 79;
 function manualPreview() {
   const g = id => { const e = document.getElementById(id); return e ? Number(e.value) || 0 : 0; };
+  const ft = (document.getElementById('mft') || {}).value;
+  if (ft && ft !== 'custom') {
+    const fp = document.getElementById('mfp'), fx = document.getElementById('mfx');
+    if (fp) fp.value = FEE_PCT[ft];
+    if (fx) fx.value = ft !== 'none' && g('mpr') > 0 && g('mpr') < FEE_FIX_MAX ? r2(FEE_FIX * g('mq')) : 0;
+  }
   const p = PBY[(document.getElementById('mp') || {}).value]; if (!p) return;
   const q = g('mq'), rev = q * g('mpr'), fee = rev * g('mfp') / 100 + g('mfx'), tot = rev - fee - g('msh') + g('msr'), cmv = p.cost * q, tx = rev * S.cfg.tax / 100, pf = tot - cmv - tx;
   const el = document.getElementById('mprev'); if (!el) return;

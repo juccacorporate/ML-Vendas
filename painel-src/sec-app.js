@@ -302,7 +302,10 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset && t.dataset.bind === 'q') { S.ui.q = t.value; clearTimeout(window.__qt); window.__qt = setTimeout(() => { const pos = t.selectionStart; cacheSave(); render(true); const n = $('#q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 220); }
-  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') {
+    if ((t.id === 'mfp' || t.id === 'mfx') && $('#mft')) $('#mft').value = 'custom';
+    manualPreview();
+  }
 });
 addEventListener('hashchange', () => render());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });

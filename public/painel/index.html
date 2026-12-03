@@ -595,7 +595,7 @@ function autoArchive() {
 function autoSettle() {
   if (!canWrite()) return;
   const at = TODAY, add = [];
-  E.forEach(x => { if (x.aged && !x.refunded && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
+  E.forEach(x => { if (x.aged && !x.refunded && !x.ign && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
   qUpMany('Confirmacoes', add);
 }
 
@@ -615,18 +615,21 @@ function compute() {
     const st = norm(l.st);
     const refunded = !!l.cancel || (REFUND_RE.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
     const risk = !refunded && (l.clm || /reclamacao|mediacao|devolvemos|nao entregue/.test(st));
-    const cmv = refunded ? 0 : cost * l.units;
-    const taxv = refunded ? 0 : l.rev * tax / 100;
+    // venda sem produto no Controle de estoque (ex.: produto excluído) não entra em faturamento nem lucro
+    const ign = !p;
+    const cmv = refunded || ign ? 0 : r2(cost * l.units);
+    const taxv = refunded || ign ? 0 : r2(l.rev * tax / 100);
     const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf));
     let loss = 0;
-    if (refunded) loss = (S.cfg.lossShip ? l.shf : 0) + (l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0);
-    const profit = refunded ? -loss : l.tot - cmv - taxv;
+    // estorno: o frete retido e o Total negativo do ML costumam ser o mesmo dinheiro -> conta o maior, não a soma
+    if (refunded && !ign) loss = r2(Math.max(S.cfg.lossShip ? l.shf : 0, l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0));
+    const profit = ign ? 0 : refunded ? -loss : r2(l.tot - cmv - taxv);
     const rel = dadd(l.day, 30);
     const manual = !!S.ok[l.id] || !!S.recv[l.id];
     const aged = ddiff(anchor, l.day) >= 30;
-    const bucket = refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
+    const bucket = ign ? 'ign' : refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
     const left = Math.max(0, ddiff(rel, anchor));
-    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket,
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket, ign,
       noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
@@ -645,13 +648,15 @@ function range() {
 const inR = (x, r) => x.day >= r[0] && x.day <= r[1];
 function prevRange(r) { const n = ddiff(r[1], r[0]) + 1; return [dadd(r[0], -n), dadd(r[0], -1)]; }
 function agg(arr) {
-  const ok = arr.filter(x => !x.refunded);
+  const ign = arr.filter(x => x.ign); arr = arr.filter(x => !x.ign);
+  const ok = arr.filter(x => !x.refunded), neg = ok.filter(x => x.profit < 0), real = arr.filter(x => x.bucket === 'real');
   const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shf - x.shr), outros: sum(ok, x => x.outros),
     cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.tot),
     real: sum(arr.filter(x => x.bucket === 'real'), x => x.profit), prev: sum(arr.filter(x => x.bucket === 'prev'), x => x.profit),
     cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.tot), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.tot),
-    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
+    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, negN: neg.length, negV: -sum(neg, x => x.profit), ignN: ign.length, revReal: sum(real, x => x.rev), riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
   a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
+  a.prej = a.loss + a.negV; a.mReal = a.revReal > 0 ? a.real / a.revReal : null;
   a.ticket = safeDiv(a.rev, a.n); a.mc = a.cmv > 0 ? a.profit / a.cmv : null; a.mv = a.rev > 0 ? a.profit / a.rev : null;
   return a;
 }
@@ -830,7 +835,7 @@ document.addEventListener('mousemove',e=>{
 });
 
 /* ====================== componentes ====================== */
-const chipStatus=x=>x.bucket==='perda'?'<span class="chip bad">Perda</span>'
+const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no Controle de estoque: não entra em faturamento nem lucro">Ignorada · sem produto</span>':x.bucket==='perda'?'<span class="chip bad">Perda</span>'
   :x.bucket==='real'?`<span class="chip good" title="${x.okd?'Confirmado por você (OK) ou pela planilha de recebimentos':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.okd?'Concluída · confirmada':'Concluída · 30 dias'}</span>`
   :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
 function memo(x){
@@ -856,7 +861,7 @@ function salesTable(arr,o={}){
     <td class="r ${x.profit<0?'neg':'pos'}" title="${esc(memo(x))}"><b>${brl(x.profit)}</b></td>
     <td class="r">${x.refunded?'—':pc(marg(x))}</td>
     <td>${chipStatus(x)}${x.risk?' <span class="chip warn" title="Reclamação / problema de entrega">atenção</span>':''}</td>
-    <td title="${x.refunded?'Cancelada':x.aged&&!x.okd?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.okd?'disabled':''}>`}</td>
+    <td title="${x.refunded?'Cancelada':x.aged&&!x.okd?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded||x.ign?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.okd?'disabled':''}>`}</td>
     <td><button class="btn sm" data-act="sale" data-id="${x.id}">Detalhes</button></td>
   </tr>`).join('');
   const more=arr.length>shown.length?`<div class="body" style="text-align:center"><button class="btn" data-act="more" data-k="${key}">Mostrar todas as ${int(arr.length)} vendas</button></div>`:'';
@@ -907,9 +912,9 @@ function vVisao(){
   ${noCost.length?`<div class="alert">${ico('warn')}<div><b>${noCost.length} produto(s) vendido(s) sem custo cadastrado</b> (${esc(noCost.map(p=>p.name).join(', '))}). O lucro desses itens está inflado. <a class="link" href="#estoque">Cadastrar custo</a></div></div>`:''}
   <div class="grid4">
     <div class="card kpi"><div class="l">${ico('cash')}Faturamento (${S.ui.period==='tudo'?'tudo':'período'})</div><div class="v num">${brl(A.rev)}</div><div class="s">${showD?delta(A.rev,P.rev)+' vs período anterior':''}<span>${int(A.n)} vendas · ${int(A.units)} un.</span></div></div>
-    <div class="card kpi"><div class="l">${ico('check')}Lucro realizado</div><div class="v num">${brl(A.real)}</div><div class="s"><span>${brl(A.cashReal)} já caiu em conta</span></div></div>
+    <div class="card kpi"><div class="l">${ico('check')}Lucro realizado</div><div class="v num">${brl(A.real)}</div><div class="s"><span>${brl(A.cashReal)} já caiu em conta · margem ${pc(A.mReal)}</span></div></div>
     <div class="card kpi"><div class="l">${ico('clock')}Lucro previsto</div><div class="v num">${brl(A.prev)}</div><div class="s"><span>${brl(A.cashPrev)} a receber (libera em até 30 dias)</span></div></div>
-    <div class="card kpi loss"><div class="l">${ico('warn')}Prejuízos imprevistos</div><div class="v num">${brl(-A.loss)}</div><div class="s"><span>${A.lossN} cancelada(s)/devolvida(s)${A.riskN?` · <b class="wn">${A.riskN} em atenção</b>`:''}</span></div></div>
+    <div class="card kpi loss"><div class="l">${ico('warn')}Prejuízos imprevistos</div><div class="v num">${brl(-A.prej)}</div><div class="s"><span>${A.lossN} cancelada(s)/devolvida(s)${A.negN?` · ${A.negN} com lucro negativo (${brl(-A.negV)})`:''}${A.riskN?` · <b class="wn">${A.riskN} em atenção</b>`:''}</span></div></div>
   </div>
   ${extraCards(A)}
   <div class="g21">
@@ -964,7 +969,7 @@ function vProdutos(){
   const lr=Object.entries(byL).map(([k,v])=>({k,t:v[0].title,a:agg(v)})).sort((p,q)=>q.a.net-p.a.net);
   o+=`<section class="card"><header><h3>${ico('search')}Raio-X: ${esc(p?p.name:'Sem produto')}</h3><span class="hint">${periodLabel()}</span><button class="btn sm" data-act="pick" data-id="">Fechar</button></header><div class="body stack">
     <div class="stats"><div><small>Unidades vendidas</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro líquido</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><div><small>Margem s/ custo · s/ venda</small><b class="num">${pc(a.mc)} · ${pc(a.mv)}</b></div></div>
-    <div class="stats"><div><small>Lucro por unidade</small><b class="num">${brl(safeDiv(a.net,a.units))}</b></div><div><small>Ticket médio</small><b class="num">${brl(a.ticket)}</b></div><div><small>Custo (CMV) por unidade</small><b class="num">${p?brl(p.cost):'—'}</b></div><div><small>Cancelamentos / prejuízo</small><b class="num ${a.loss?'neg':''}">${a.lossN} · ${brl(-a.loss)}</b></div></div>
+    <div class="stats"><div><small>Lucro por unidade</small><b class="num">${brl(safeDiv(a.net,a.units))}</b></div><div><small>Ticket médio</small><b class="num">${brl(a.ticket)}</b></div><div><small>Custo (CMV) por unidade</small><b class="num">${p?brl(p.cost):'—'}</b></div><div><small>Cancelamentos / prejuízo</small><b class="num ${a.prej?'neg':''}" title="Perdas com cancelamentos/devoluções + vendas com lucro negativo">${a.lossN} · ${brl(-a.prej)}</b></div></div>
     <div class="legend"><span><i style="background:var(--accent)"></i>Realizado</span><span><i style="background:var(--accent-soft);outline:1px dashed var(--accent)"></i>Previsto</span><span><i style="background:var(--bad)"></i>Prejuízos</span></div>
     <div class="chart" data-chart="prod"></div>
     ${lr.length>1?`<div class="tw"><table><thead><tr><th>Anúncio</th><th>Título</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Lucro líq.</th></tr></thead><tbody>${lr.map(l=>`<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.a.units)}</td><td class="r">${brl(l.a.rev)}</td><td class="r">${brl(l.a.net)}</td></tr>`).join('')}</tbody></table></div>`:''}
@@ -985,7 +990,7 @@ function vVendas(){
   return `<div class="card"><div class="body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
     <div class="pills">${[['todos','Todas'],['real','Realizadas'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
     <button class="btn" data-act="newmanual" style="margin-left:auto">+ Venda manual</button><select id="vprod" data-bind="vprod"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>
-  <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg">${brl(-A.loss)}</b></div></div>
+  <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg" title="Cancelamentos/devoluções + vendas com lucro negativo">${brl(-A.prej)}</b></div></div>
   <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),op=!!openAll[k],pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
       ${op?`<div>${pend?`<div class="body" style="padding:8px 14px"><button class="btn sm" data-act="okday" data-k="${k}">Marcar ${pend} venda(s) do dia como recebidas</button></div>`:''}${salesTable(v,{key:'dia-'+k,limit:200})}</div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;
 }
@@ -1233,7 +1238,7 @@ function modalHtml() {
       <div class="hint">${dbry(x.day)} ${esc(x.ts || '')} · ${esc(x.pname)} · ${x.units} un. ${x.manual ? '· <span class="chip">venda manual</span>' : ''} ${chipStatus(x)}</div>
       <div class="hint">${esc(x.title)}</div>
       <div class="res">${R('Receita de produtos', brl(x.rev))}${R('(−) Tarifa de venda do Mercado Livre', brl(-x.fee), 'neg')}${R('(−) Tarifas de envio', brl(-x.shf), 'neg')}${R('(+) Receita de envio', brl(x.shr))}${R('(±) Outros (acréscimo, descontos, estornos)', brl(x.outros))}${R('= A receber do ML (Total)', brl(x.tot))}
-      ${x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
+      ${x.ign ? R('Ignorada: o anúncio não tem produto no Controle de estoque', 'não entra em faturamento nem lucro') : x.refunded ? R('Venda cancelada / devolvida: perda', brl(-x.loss), 'neg') + (x.lossExtra ? R('inclui prejuízo extra (' + esc(x.lossReason || 'sem motivo') + ')', brl(-x.lossExtra), 'neg') : '') : R('(−) CMV (' + x.units + ' × ' + brl(x.cost) + ')', brl(-x.cmv), 'neg') + R('(−) Imposto ' + nf2.format(S.cfg.tax) + '%', brl(-x.tax), 'neg')}
       ${R('= Lucro', brl(x.profit), x.profit < 0 ? 'neg' : 'pos')}${x.refunded ? '' : R('Margem sobre custo · sobre venda', pc(x.mc) + ' · ' + pc(x.mv))}${R('Dinheiro libera em', dbry(x.rel) + (x.bucket === 'prev' ? ' (' + x.left + ' dias)' : ''))}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${x.refunded && x.cancel ? `<button class="btn" data-act="unrefund" data-id="${x.id}">Desfazer estorno</button>` : ''}${!x.refunded ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Estornar / cancelar</button>` : ''}${x.refunded && !x.cancel ? `<button class="btn" data-act="mrefund" data-id="${x.id}">Registrar prejuízo extra</button>` : ''}${x.manual ? `<button class="btn" data-act="mmanual" data-id="${x.id}">Editar</button><button class="btn" data-act="mdelete" data-id="${x.id}">Excluir</button>` : ''}</div>
       ${x.note ? `<div class="hint">Observação: ${esc(x.note)}</div>` : ''}</div>`);
@@ -1249,7 +1254,7 @@ function modalHtml() {
     const p = PBY[m.id]; if (!p) return '';
     const nm = S.moves.filter(v => v.pid === p.id).length, nv = E.filter(x => x.pid === p.id).length;
     return dlg('Excluir produto', `<div class="stack"><p style="margin:0">Excluir <b>${esc(p.name)}</b> do cadastro?</p>
-      <ul class="hint" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Sai da aba Produtos da planilha${nm ? ', junto com ' + nm + ' movimento(s) de estoque' : ''}.</li><li>As ${int(nv)} venda(s) continuam no histórico, sem produto vinculado (sem CMV).</li><li>${p.listings.length ? 'O(s) anúncio(s) ' + p.listings.map(esc).join(', ') + ' não serão recadastrados nas próximas importações. Para voltar a controlar, vincule em "Anúncios vinculados a produtos".' : 'Não há anúncio vinculado.'}</li></ul>
+      <ul class="hint" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Sai da aba Produtos da planilha${nm ? ', junto com ' + nm + ' movimento(s) de estoque' : ''}.</li><li>As ${int(nv)} venda(s) continuam no histórico, marcadas como <b>ignoradas</b> (não contam em faturamento nem lucro).</li><li>${p.listings.length ? 'O(s) anúncio(s) ' + p.listings.map(esc).join(', ') + ' não serão recadastrados nas próximas importações. Para voltar a controlar, vincule em "Anúncios vinculados a produtos".' : 'Não há anúncio vinculado.'}</li></ul>
       <p class="hint" style="margin:0">Se só quer tirar da lista, use <b>Arquivar</b>. A exclusão não pode ser desfeita.</p>
       <div style="display:flex;gap:8px"><button class="btn pri" data-act="dopdel" data-id="${p.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
   }
@@ -1261,8 +1266,9 @@ function modalHtml() {
       <label>Produto<select id="mp">${S.products.filter(p => !isArch(p)).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       <label>Quantidade<input type="number" id="mq" min="1" step="1" value="${x ? x.units : 1}"></label>
       <label>Preço unitário (R$)<input type="number" id="mpr" min="0" step="0.01" value="${x ? x.price : (p0 ? '' : '')}"></label>
+      <label>Tipo de anúncio<select id="mft">${[['classic', 'Clássico (12%)'], ['premium', 'Premium (17%)'], ['custom', 'Personalizado'], ['none', 'Sem tarifa (0%)']].map(([k, l]) => `<option value="${k}" ${(x ? 'custom' : 'classic') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Comissão ML (%)<input type="number" id="mfp" min="0" step="0.1" value="${x ? r2(safeDiv(x.fee, x.rev) * 100) : 12}"></label>
-      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0"></label>
+      <label>Taxa fixa total (R$)<input type="number" id="mfx" min="0" step="0.01" value="0" title="Clássico/Premium abaixo de R$ 79: R$ ${nf2.format(FEE_FIX)} por unidade"></label>
       <label>Frete pago (R$)<input type="number" id="msh" min="0" step="0.01" value="${x ? x.shf : 0}"></label>
       <label>Receita de envio (R$)<input type="number" id="msr" min="0" step="0.01" value="${x ? x.shr : 0}"></label></div>
       <label class="hint" style="display:flex;flex-direction:column;gap:4px">Observação<input type="text" id="mn" value="${x ? esc(x.note) : ''}"></label>
@@ -1284,8 +1290,16 @@ function modalHtml() {
   }
   return '';
 }
+// tarifa padrão da venda manual (o relatório do ML já traz a tarifa real das vendas importadas)
+const FEE_PCT = { classic: 12, premium: 17, none: 0 }, FEE_FIX = 6, FEE_FIX_MAX = 79;
 function manualPreview() {
   const g = id => { const e = document.getElementById(id); return e ? Number(e.value) || 0 : 0; };
+  const ft = (document.getElementById('mft') || {}).value;
+  if (ft && ft !== 'custom') {
+    const fp = document.getElementById('mfp'), fx = document.getElementById('mfx');
+    if (fp) fp.value = FEE_PCT[ft];
+    if (fx) fx.value = ft !== 'none' && g('mpr') > 0 && g('mpr') < FEE_FIX_MAX ? r2(FEE_FIX * g('mq')) : 0;
+  }
   const p = PBY[(document.getElementById('mp') || {}).value]; if (!p) return;
   const q = g('mq'), rev = q * g('mpr'), fee = rev * g('mfp') / 100 + g('mfx'), tot = rev - fee - g('msh') + g('msr'), cmv = p.cost * q, tx = rev * S.cfg.tax / 100, pf = tot - cmv - tx;
   const el = document.getElementById('mprev'); if (!el) return;
@@ -1596,7 +1610,10 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset && t.dataset.bind === 'q') { S.ui.q = t.value; clearTimeout(window.__qt); window.__qt = setTimeout(() => { const pos = t.selectionStart; cacheSave(); render(true); const n = $('#q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 220); }
-  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') {
+    if ((t.id === 'mfp' || t.id === 'mfx') && $('#mft')) $('#mft').value = 'custom';
+    manualPreview();
+  }
 });
 addEventListener('hashchange', () => render());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
