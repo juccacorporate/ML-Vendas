@@ -39,6 +39,16 @@ html = rep(html, '@media (prefers-reduced-motion', `.ov{position:fixed;inset:0;z
 .db{padding:16px 18px 20px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:90;background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:99px;font-weight:550;box-shadow:0 8px 30px rgba(0,0,0,.35)}
 textarea{max-width:100%}
+/* listas zebradas (linha escura / linha cinza), como no Excel */
+:root{--row-a:#0d0e10;--row-b:#1e2025;--row-h:#262932}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--row-a:#ffffff;--row-b:#eef0f4;--row-h:#e3e6ee}}
+:root[data-theme="light"]{--row-a:#ffffff;--row-b:#eef0f4;--row-h:#e3e6ee}
+tbody tr:nth-child(odd) td{background:var(--row-a)}
+tbody tr:nth-child(even) td{background:var(--row-b)}
+tbody tr:hover td{background:var(--row-h)}
+tbody tr.loss td{background:var(--bad-bg)}
+tbody tr.pick.on td{background:var(--accent-soft)}
+td{border-bottom-color:transparent}
 @media (prefers-reduced-motion`);
 
 // dados

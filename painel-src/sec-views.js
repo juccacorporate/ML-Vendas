@@ -36,23 +36,24 @@ function extraCards(A) {
 /* ====================== Estoque ====================== */
 function vEstoque() {
   const st = statsAll(), SM = {}; st.list.forEach(x => { SM[x.p.id] = x; });
-  const rows = S.products.filter(p => (S.ui.showArch || !p.archived) && (p.listings.length || stockOf(p).sold)).map(p => ({ p, s: stockOf(p), t: SM[p.id] })).sort((a, b) => b.s.sold - a.s.sold);
+  const nArch = S.products.filter(isArch).length;
+  const rows = S.products.filter(p => S.ui.showArch || !isArch(p)).map(p => ({ p, s: stockOf(p), t: SM[p.id] })).sort((a, b) => isArch(a.p) - isArch(b.p) || b.s.sold - a.s.sold);
   const val = sum(rows, r => r.s.value), units = sum(rows, r => Math.max(0, r.s.stock)), neg = rows.filter(r => r.s.stock < 0).length, alert = rows.filter(r => r.t && (r.t.status === 'comprar' || r.t.status === 'ruptura')).length;
   const kp = S.ui.kprod && PBY[S.ui.kprod];
   let o = `<div class="grid4">
     <div class="card kpi"><div class="l">${ico('cash')}Valor em estoque (custo)</div><div class="v num">${brl(val)}</div><div class="s"><span>capital parado</span></div></div>
-    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span>${rows.length} produtos</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span>${rows.filter(r => !isArch(r.p)).length} ativos · ${nArch} arquivados</span></div></div>
     <div class="card kpi"><div class="l">${ico('warn')}Precisam de compra</div><div class="v num ${alert ? 'neg' : ''}">${alert}</div><div class="s"><span><a class="link" href="#estatistica">ver sugestões de reposição</a></span></div></div>
     <div class="card kpi"><div class="l">${ico('warn')}Saldo negativo</div><div class="v num ${neg ? 'neg' : ''}">${neg}</div><div class="s"><span>${neg ? 'falta registrar compras ou estoque inicial' : 'tudo conciliado'}</span></div></div></div>
-  <div class="alert ok">${ico('box')}<div><b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam). Registre cada compra, perda e contagem em <b>Movimento</b>; o <b>Kardex</b> mostra o extrato dia a dia. Os custos (CMV) daqui alimentam todos os lucros do painel.</div></div>
+  <div class="alert ok">${ico('box')}<div><b>Cadastro fixo, salvo na aba Produtos da planilha.</b> Importar vendas nunca apaga nem junta produtos: cada anúncio novo (cada cor/variação) é cadastrado sozinho. Produto sem venda há mais de ${ARCH_DAYS} dias vai para os arquivados e volta se vender de novo. <b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam); registre compras, perdas e contagens em <b>Movimento</b>.</div></div>
   <section class="card"><header><h3>${ico('box')}Produtos em circulação</h3>
-    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="showArch" ${S.ui.showArch ? 'checked' : ''}> mostrar arquivados</label>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="showArch" ${S.ui.showArch ? 'checked' : ''}> mostrar arquivados (${nArch})</label>
     <button class="btn sm" data-act="newprod">+ Novo produto</button></header>
   <div class="tw"><table><thead><tr><th>Produto</th><th>Custo (CMV)</th><th>Estoque inicial</th><th class="r">Entradas</th><th class="r">Ajustes</th><th class="r">Vendidas</th><th class="r">Saldo</th><th class="r">Cobertura</th><th>Mín.</th><th>Recompra a cada</th><th>Situação</th><th></th></tr></thead><tbody>
   ${rows.map(({ p, s, t }) => {
     const ev = p.every > 0 ? s.since / p.every : 0, ng = s.stock < 0;
     const sit = p.cost <= 0 ? '<span class="chip warn">sem custo</span>' : ng ? '<span class="chip bad">saldo negativo</span>' : t && (t.status === 'comprar' || t.status === 'ruptura') ? '<span class="chip bad">comprar</span>' : s.stock <= p.min ? '<span class="chip bad">abaixo do mínimo</span>' : p.every > 0 && ev >= 1 ? '<span class="chip bad">recomprar</span>' : t && t.status === 'planejar' ? '<span class="chip warn">planejar</span>' : '<span class="chip good">ok</span>';
-    return `<tr class="${S.ui.kprod === p.id ? 'pick on' : ''}"><td style="min-width:210px"><input type="text" value="${esc(p.name)}" data-bind="pname" data-id="${p.id}" style="width:100%">${p.archived ? ' <span class="chip">arquivado</span>' : ''}<div class="hint">${p.listings.map(l => esc(l)).join(' · ') || 'sem anúncio vinculado'}</div></td>
+    return `<tr class="${S.ui.kprod === p.id ? 'pick on' : ''}"><td style="min-width:300px"><textarea rows="2" data-bind="pname" data-id="${p.id}" title="${esc(p.name)}" style="width:100%;resize:vertical;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 9px;color:var(--fg);font:inherit;line-height:1.35">${esc(p.name)}</textarea>${p.archived === 2 ? ' <span class="chip" title="Arquivado automaticamente: sem vendas há mais de ' + ARCH_DAYS + ' dias">arquivado · sem venda há ' + ddiff(E.anchor, p.lastSale) + ' d</span>' : p.archived === 1 ? ' <span class="chip">arquivado</span>' : ''}<div class="hint">${p.listings.map(l => esc(l)).join(' · ') || 'sem anúncio vinculado'}${p.lastSale ? ' · última venda ' + dbry(p.lastSale) : ''}</div></td>
     <td><input type="number" step="0.01" min="0" class="small-in" value="${p.cost}" data-bind="pcost" data-id="${p.id}">${s.lastCost && Math.abs(s.lastCost - p.cost) > 0.004 ? `<div class="hint">última compra ${brl(s.lastCost)}</div>` : ''}</td>
     <td><input type="number" step="1" class="small-in" value="${p.stock}" data-bind="pstock" data-id="${p.id}"></td>
     <td class="r">${int(s.bought)}</td><td class="r ${s.adj < 0 ? 'neg' : ''}">${s.adj ? (s.adj > 0 ? '+' : '') + int(s.adj) : '—'}</td><td class="r">${int(s.sold)}</td>
@@ -61,7 +62,7 @@ function vEstoque() {
     <td><input type="number" step="1" min="0" class="small-in" style="width:64px" value="${p.min}" data-bind="pmin" data-id="${p.id}"></td>
     <td style="min-width:130px"><input type="number" step="1" min="0" class="small-in" value="${p.every || ''}" placeholder="ex.: 400" data-bind="pevery" data-id="${p.id}">${p.every > 0 ? `<div class="bar" style="margin-top:6px" title="${int(s.since)} vendidas desde ${s.lastBuy ? dbry(s.lastBuy) : 'o início'}"><i style="width:${Math.min(100, ev * 100)}%;background:${ev >= 1 ? 'var(--bad)' : ev >= .8 ? 'var(--warn)' : 'var(--accent)'}"></i></div><div class="hint">${int(s.since)}/${int(p.every)} un. vendidas</div>` : ''}</td>
     <td>${sit}</td>
-    <td style="white-space:nowrap"><button class="btn sm" data-act="move" data-id="${p.id}">+ Movimento</button> <button class="btn sm" data-act="kardex" data-id="${p.id}">Kardex</button> <button class="btn sm" data-act="archive" data-id="${p.id}">${p.archived ? 'Reativar' : 'Arquivar'}</button></td></tr>`;
+    <td style="white-space:nowrap"><button class="btn sm" data-act="move" data-id="${p.id}">+ Movimento</button> <button class="btn sm" data-act="kardex" data-id="${p.id}">Kardex</button> <button class="btn sm" data-act="archive" data-id="${p.id}">${isArch(p) ? 'Reativar' : 'Arquivar'}</button> <button class="btn sm" data-act="pdel" data-id="${p.id}" title="Excluir o produto do cadastro">Excluir</button></td></tr>`;
   }).join('') || '<tr><td colspan="12"><div class="empty">Nenhum produto ainda. Importe as vendas ou crie um produto.</div></td></tr>'}
   </tbody></table></div></section>`;
   if (kp) {
@@ -74,7 +75,7 @@ function vEstoque() {
       </tbody></table></div></div></section>`;
   }
   o += `<section class="card"><header><h3>${ico('tag')}Anúncios vinculados a produtos</h3><span class="hint">Cada produto pode ter vários anúncios (ex.: cores do mesmo kit).</span></header><div class="tw" style="max-height:420px;overflow:auto"><table><thead><tr><th>ID do anúncio</th><th>Título</th><th class="r">Un. vendidas</th><th>Produto vinculado</th></tr></thead><tbody>
-  ${(() => { const m = {}; E.forEach(x => { const k = x.lid || NOLISTING; (m[k] = m[k] || { k, t: x.title, u: 0, p: x.pid }); if (!x.refunded) m[k].u += x.units; }); return Object.values(m).sort((a, b) => b.u - a.u).map(l => `<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" style="max-width:420px" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.u)}</td><td><select data-bind="relink" data-l="${esc(l.k)}">${S.products.map(p => `<option value="${p.id}" ${p.id === l.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td></tr>`).join(''); })()}
+  ${(() => { const m = {}; E.forEach(x => { const k = x.lid || NOLISTING; (m[k] = m[k] || { k, t: x.title, u: 0, p: x.pid }); if (!x.refunded) m[k].u += x.units; }); return Object.values(m).sort((a, b) => b.u - a.u).map(l => `<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" style="max-width:420px" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.u)}</td><td><select data-bind="relink" data-l="${esc(l.k)}"><option value="" ${l.p ? '' : 'selected'}>— nenhum (não controlar) —</option>${S.products.map(p => `<option value="${p.id}" ${p.id === l.p ? 'selected' : ''}>${esc(p.name)}${isArch(p) ? ' (arquivado)' : ''}</option>`).join('')}</select></td></tr>`).join(''); })()}
   </tbody></table></div></section>`;
   return o;
 }
@@ -225,12 +226,20 @@ function modalHtml() {
       <div class="form"><label>Prejuízo extra (R$)<input type="number" step="0.01" min="0" id="rx" value="${x.lossExtra || ''}" placeholder="0,00"></label><label>Motivo<input type="text" id="rr" value="${esc(x.lossReason)}" placeholder="ex.: produto danificado na devolução"></label></div>
       <div style="display:flex;gap:8px"><button class="btn pri" data-act="dorefund" data-id="${x.id}">Confirmar estorno</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
   }
+  if (m.type === 'pdel') {
+    const p = PBY[m.id]; if (!p) return '';
+    const nm = S.moves.filter(v => v.pid === p.id).length, nv = E.filter(x => x.pid === p.id).length;
+    return dlg('Excluir produto', `<div class="stack"><p style="margin:0">Excluir <b>${esc(p.name)}</b> do cadastro?</p>
+      <ul class="hint" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px"><li>Sai da aba Produtos da planilha${nm ? ', junto com ' + nm + ' movimento(s) de estoque' : ''}.</li><li>As ${int(nv)} venda(s) continuam no histórico, sem produto vinculado (sem CMV).</li><li>${p.listings.length ? 'O(s) anúncio(s) ' + p.listings.map(esc).join(', ') + ' não serão recadastrados nas próximas importações. Para voltar a controlar, vincule em "Anúncios vinculados a produtos".' : 'Não há anúncio vinculado.'}</li></ul>
+      <p class="hint" style="margin:0">Se só quer tirar da lista, use <b>Arquivar</b>. A exclusão não pode ser desfeita.</p>
+      <div style="display:flex;gap:8px"><button class="btn pri" data-act="dopdel" data-id="${p.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
+  }
   if (m.type === 'delete') return dlg('Excluir venda manual', `<div class="stack"><p style="margin:0">Excluir esta venda registrada à mão? Isso a remove da planilha e não pode ser desfeito.</p><div style="display:flex;gap:8px"><button class="btn pri" data-act="dodelete" data-id="${m.id}">Excluir definitivamente</button><button class="btn" data-act="closemodal">Voltar</button></div></div>`);
   if (m.type === 'manual') {
     const x = m.id ? E.find(v => v.id === m.id) : null, p0 = x ? x.p : S.products[0];
     return dlg(x ? 'Editar venda manual' : 'Registrar venda manual', `<div class="stack"><div class="form">
       <label>Data<input type="date" id="md" value="${x ? x.day : TODAY}"></label><label>Hora<input type="time" id="mt" value="${x ? x.ts : '12:00'}"></label>
-      <label>Produto<select id="mp">${S.products.filter(p => !p.archived).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Produto<select id="mp">${S.products.filter(p => !isArch(p)).map(p => `<option value="${p.id}" ${p0 && p.id === p0.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       <label>Quantidade<input type="number" id="mq" min="1" step="1" value="${x ? x.units : 1}"></label>
       <label>Preço unitário (R$)<input type="number" id="mpr" min="0" step="0.01" value="${x ? x.price : (p0 ? '' : '')}"></label>
       <label>Comissão ML (%)<input type="number" id="mfp" min="0" step="0.1" value="${x ? r2(safeDiv(x.fee, x.rev) * 100) : 12}"></label>

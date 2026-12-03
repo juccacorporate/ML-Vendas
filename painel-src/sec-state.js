@@ -3,9 +3,11 @@ const DEMO = RAW != null; // build de demonstração: dados de exemplo embutidos
 const CACHE_KEY = DEMO ? 'pml.demo.v2' : 'pml.cache.v2';
 const NUMF = ['units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'price', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra'];
 const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'lossReason', 'note'];
-const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [] });
+const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0 });
+// archived: 0 ativo · 1 arquivado por você · 2 arquivado automático (sem venda há mais de ARCH_DAYS dias) · 3 reativado por você
+const isArch = p => p.archived === 1 || p.archived === 2;
 let S = {
-  lines: [], products: [], moves: [], ok: {}, recv: {}, cfg: defaultCfg(), importedAt: null, source: '',
+  lines: [], products: [], moves: [], ok: {}, recv: {}, auto: {}, cfg: defaultCfg(), importedAt: null, source: '',
   ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '',
     open: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia' }
 };
@@ -22,34 +24,52 @@ const lineToRow = l => { const o = {}; STRF.concat(NUMF).forEach(k => { o[k] = l
 const numv = (v, d = 0) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : d; };
 function rowToProduct(r) {
   return { id: String(r.id), key: String(r.key || ''), name: String(r.name || 'Produto'), cost: numv(r.cost), stock: numv(r.stock), min: numv(r.min, 5), every: numv(r.every),
-    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: numv(r.archived) ? 1 : 0 };
+    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: Math.max(0, Math.min(3, Math.round(numv(r.archived)))) };
 }
-const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived ? 1 : 0 });
+const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived || 0 });
 const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || '') });
 function rowsToCfg(rows) {
   const c = defaultCfg();
   rows.forEach(({ key, value }) => {
-    if (['tax', 'capital', 'lead', 'cover', 'service', 'win'].includes(key)) c[key] = numv(value, c[key]);
+    if (['tax', 'capital', 'lead', 'cover', 'service', 'win', 'pmodel'].includes(key)) c[key] = numv(value, c[key]);
+    else if (key === 'ignoreL') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.ignoreL = a.map(String); } catch (e) { /* ignora */ } }
     else if (key === 'lossShip') c.lossShip = !(String(value) === '0' || String(value) === 'false');
     else if (key === 'banned') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.banned = a.map(String); } catch (e) { /* ignora */ } }
   });
   return c;
 }
-const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned) });
+const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0 });
 
 /* ---------- cache local (abre o painel na hora, mesmo sem internet) ---------- */
-function cacheSave() {
-  const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
-  lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
-    rev: Cloud.rev, loaded: Cloud.loaded, queue: Cloud.queue, cfgQ: Cloud.cfgQ });
+// Na fila, vendas/produtos/movimentos são guardados só pela chave: a linha é refeita a partir do estado ao abrir
+// (senão o cache dobra de tamanho e estoura o limite do navegador em planilhas grandes).
+const REF_T = { Vendas: () => S.lines, Produtos: () => S.products, Movimentos: () => S.moves };
+function packQueue(q) { const o = {}; Object.entries(q).forEach(([k, e]) => { o[k] = e.op === 'upsert' && REF_T[e.t] ? { t: e.t, op: e.op, key: e.key, ref: 1 } : e; }); return o; }
+function unpackQueue(q) {
+  const o = {}, idx = {};
+  Object.entries(q || {}).forEach(([k, e]) => {
+    if (!e.ref) { o[k] = e; return; }
+    const m = idx[e.t] || (idx[e.t] = new Map(REF_T[e.t]().map(x => [String(x.id), x])));
+    const x = m.get(String(e.key)); if (!x) return;
+    o[k] = { t: e.t, op: 'upsert', key: e.key, row: e.t === 'Vendas' ? lineToRow(x) : e.t === 'Produtos' ? productToRow(x) : x };
+  });
+  return o;
 }
+function cacheSave() {
+  clearTimeout(cacheSave.t); cacheSave.t = null;
+  const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
+  return lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, auto: S.auto, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
+    rev: Cloud.rev, loaded: Cloud.loaded, queue: packQueue(Cloud.queue), cfgQ: Cloud.cfgQ });
+}
+// várias alterações seguidas (importação, baixa automática) gravam o cache uma vez só
+function cacheSaveSoon() { if (!cacheSave.t) cacheSave.t = setTimeout(cacheSave, 300); }
 function cacheLoad() {
   const c = lsGet(CACHE_KEY, null);
   if (!c || c.v !== 2) return false;
-  S.lines = c.lines || []; S.products = c.products || []; S.moves = c.moves || []; S.ok = c.ok || {}; S.recv = c.recv || {};
+  S.lines = c.lines || []; S.products = c.products || []; S.moves = c.moves || []; S.ok = c.ok || {}; S.recv = c.recv || {}; S.auto = c.auto || {};
   S.cfg = Object.assign(defaultCfg(), c.cfg || {}); S.importedAt = c.importedAt || null; S.source = c.source || '';
   Object.assign(S.ui, c.ui || {});
-  Cloud.rev = c.rev || 0; Cloud.loaded = !!c.loaded; Cloud.queue = c.queue || {}; Cloud.cfgQ = c.cfgQ || {};
+  Cloud.rev = c.rev || 0; Cloud.loaded = !!c.loaded; Cloud.queue = unpackQueue(c.queue); Cloud.cfgQ = c.cfgQ || {};
   return true;
 }
 
@@ -87,8 +107,8 @@ async function cloudLoad(opts = {}) {
     const j = await api('read');
     if (pendingCount() && !opts.force) throw new Error('Alterações novas durante a leitura; leitura descartada.');
     const t = j.tables || {};
-    const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, cfg: rowsToCfg(t.Config || []) };
-    (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
+    const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, auto: {}, cfg: rowsToCfg(t.Config || []) };
+    (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else if (c.kind === 'auto') cl.auto[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
     const firstRead = !Cloud.loaded, extra = { lines: [], products: [], moves: [], conf: [] };
     if (firstRead) { // primeira leitura neste navegador: o que só existe aqui é mantido e enviado (nunca descartado)
       const has = (arr, id) => arr.some(x => x.id === id);
@@ -98,9 +118,10 @@ async function cloudLoad(opts = {}) {
       S.moves.forEach(m => { if (!ids.moves.has(m.id)) { cl.moves.push(m); extra.moves.push(m); } });
       Object.keys(S.ok).forEach(i => { if (!cl.ok[i]) { cl.ok[i] = 1; extra.conf.push([i, 'ok']); } });
       Object.keys(S.recv).forEach(i => { if (!cl.recv[i]) { cl.recv[i] = 1; extra.conf.push([i, 'recv']); } });
+      Object.keys(S.auto).forEach(i => { if (!cl.auto[i] && !cl.ok[i] && !cl.recv[i]) { cl.auto[i] = 1; extra.conf.push([i, 'auto']); } });
       if (!(t.Config || []).length) cl.cfg = S.cfg;
     }
-    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.cfg = cl.cfg;
+    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg;
     const imp = (t.Importacoes || []).slice(-1)[0];
     S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));
     Cloud.unsynced = extra.lines.length + extra.products.length + extra.moves.length + extra.conf.length;
@@ -121,8 +142,11 @@ const pushProduct = p => qUp('Produtos', p.id, productToRow(p));
 const pushMove = m => qUp('Movimentos', m.id, m);
 const pushConfirm = (id, kind, on) => on ? qUp('Confirmacoes', id, { id, kind, at: new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
 const pushCfg = () => qCfg(cfgToKv(S.cfg));
+// várias linhas de uma vez (ex.: baixa automática de centenas de vendas) sem regravar o cache a cada uma
+function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; }); afterChange(); }
+const canWrite = () => !hasConn() || Cloud.loaded;
 function afterChange() {
-  cacheSave();
+  cacheSaveSoon();
   if (!hasConn()) { renderStatus(); return; }
   setStatus(Cloud.status === 'error' ? 'error' : 'pending', Cloud.err);
   clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), 1500);

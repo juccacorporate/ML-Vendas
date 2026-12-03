@@ -155,8 +155,18 @@ async function act(a, t) {
     case 'goprod': u.prod = id; break;
     case 'vloss': u.vstatus = 'perda'; break;
     case 'theme': { const cur = document.documentElement.getAttribute('data-theme'); const dark = cur ? cur === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches; document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark'); try { localStorage.setItem('pml.theme', dark ? 'light' : 'dark'); } catch (_) { /* ignora */ } drawCharts(); return; }
-    case 'newprod': { const p = { id: uid(), key: '', name: 'Novo produto', cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); pushProduct(p); break; }
-    case 'archive': { const p = PBY[id]; if (p) { p.archived = p.archived ? 0 : 1; pushProduct(p); } break; }
+    case 'newprod': { const p = Object.assign(newProduct('Novo produto'), { archived: 3 }); S.products.push(p); pushProduct(p); break; }
+    case 'archive': { const p = PBY[id]; if (p) { p.archived = isArch(p) ? 3 : 1; pushProduct(p); } break; }
+    case 'pdel': u.modal = { type: 'pdel', id }; break;
+    case 'dopdel': {
+      const p = PBY[id]; if (!p) { u.modal = null; break; }
+      S.moves.filter(m => m.pid === id).forEach(m => qDel('Movimentos', m.id));
+      S.moves = S.moves.filter(m => m.pid !== id);
+      const ign = new Set(S.cfg.ignoreL || []); p.listings.filter(realListing).forEach(l => ign.add(l)); S.cfg.ignoreL = [...ign]; pushCfg();
+      S.products = S.products.filter(q => q.id !== id); qDel('Produtos', id);
+      if (u.kprod === id) u.kprod = ''; if (u.sprod === id) u.sprod = '';
+      u.modal = null; alert_('Produto excluído.'); break;
+    }
     case 'kardex': u.kprod = u.kprod === id || !id ? '' : id; break;
     case 'move': u.modal = { type: 'move', pid: id, kind: 'compra' }; break;
     case 'mvt': setMoveKind(t.dataset.k); break;
@@ -190,7 +200,7 @@ async function act(a, t) {
       pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
         if (!o || SAME_F.some(k => String(o[k]) !== String(row[k]))) { m.set(n.id, row); changed.push(row); } });
       S.lines = [...m.values()]; S.source = pv.name; S.importedAt = new Date().toLocaleString('pt-BR');
-      changed.forEach(pushLine);
+      qUpMany('Vendas', changed.map(l => [l.id, lineToRow(l)]));
       const impAt = new Date().toISOString();
       qUp('Importacoes', impAt, { at: impAt, file: pv.name, novas: pv.novas, atualizadas: pv.mudou, linhas: pv.lines.length });
       u.msg1 = `Importação concluída: ${pv.novas} nova(s) e ${pv.mudou} atualizada(s).` + (hasConn() ? ' Salvando na planilha…' : ''); u.preview = null; break;
@@ -200,12 +210,12 @@ async function act(a, t) {
       const pv = u.catPreview; if (!pv) return; let nw = 0, up = 0;
       pv.items.forEach(it => {
         let p = it.p;
-        if (!p) { p = { id: uid(), key: titleKey(it.name), name: it.name, cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); nw++; } else up++;
+        if (!p) { p = newProduct(it.name); S.products.push(p); nw++; } else up++;
         if (it.cost != null && it.cost > 0) p.cost = it.cost; if (it.stock != null) p.stock = it.stock;
-        it.ids.forEach(i => { if (!p.listings.includes(i)) { S.products.forEach(q => { q.listings = q.listings.filter(x => x !== i); }); p.listings.push(i); } });
+        it.ids.forEach(i => { if (!p.listings.includes(i)) { S.products.forEach(q => { q.listings = q.listings.filter(x => x !== i); }); p.listings.push(i); } S.cfg.ignoreL = (S.cfg.ignoreL || []).filter(x => x !== i); });
         pushProduct(p);
       });
-      S.products.forEach(pushProduct); u.msg3 = `${nw} produto(s) criado(s) e ${up} atualizado(s).`; u.catPreview = null; break;
+      S.products.forEach(pushProduct); pushCfg(); u.msg3 = `${nw} produto(s) criado(s) e ${up} atualizado(s).`; u.catPreview = null; break;
     }
     case 'cancelcat': u.catPreview = null; break;
     case 'reset': if (DEMO) { try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } location.reload(); return; } break;
@@ -224,7 +234,7 @@ async function act(a, t) {
     case 'ctest': render(true); await runTest(false); return;
     case 'csync': if (hasConn()) { setStatus('syncing'); if (Cloud.loaded) await cloudFlush(true); if (await cloudLoad({ force: false })) alert_('Sincronizado.'); } render(true); return;
     case 'cupload': {
-      S.lines.forEach(pushLine); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); pushCfg();
+      qUpMany('Vendas', S.lines.map(l => [l.id, lineToRow(l)])); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); Object.keys(S.auto).forEach(i => { if (!S.ok[i] && !S.recv[i]) pushConfirm(i, 'auto', true); }); pushCfg();
       Cloud.loaded = true; await cloudFlush(true); render(true); return;
     }
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
@@ -271,7 +281,8 @@ document.addEventListener('change', e => {
     case 'pevery': if (p) { p.every = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'plead': if (p) { p.lead = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'pcover': if (p) { p.cover = Math.max(0, +v || 0); pushProduct(p); } break;
-    case 'relink': { const l = t.dataset.l, to = PBY[v], touched = new Set(); S.products.forEach(q => { if (q.listings.includes(l)) { q.listings = q.listings.filter(x => x !== l); touched.add(q); } }); if (to) { to.listings.push(l); touched.add(to); } touched.forEach(pushProduct); break; }
+    case 'relink': { const l = t.dataset.l, to = PBY[v], touched = new Set(); S.products.forEach(q => { if (q.listings.includes(l)) { q.listings = q.listings.filter(x => x !== l); touched.add(q); } }); if (to) { to.listings.push(l); touched.add(to); } touched.forEach(pushProduct);
+      const ign = new Set(S.cfg.ignoreL || []); if (to) ign.delete(l); else if (realListing(l)) ign.add(l); S.cfg.ignoreL = [...ign]; pushCfg(); break; }
     case 'calc': u.calc[t.dataset.k] = t.type === 'number' ? (v === '' ? '' : +v) : v; break;
     case 'calcprod': { const q = PBY[v]; if (q) { const L = E.filter(x => x.pid === q.id && !x.refunded), au = sum(L, x => x.units) || 1; u.calc.buy = q.cost; u.calc.ship = r2(sum(L, x => x.shf - x.shr) / au); u.calc.sale = r2(sum(L, x => x.rev) / au); } break; }
     case 'cfg_tax': S.cfg.tax = Math.max(0, +v || 0); pushCfg(); break;
@@ -295,7 +306,8 @@ document.addEventListener('input', e => {
 });
 addEventListener('hashchange', () => render());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && pendingCount()) cloudFlush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { cacheSave(); if (pendingCount()) cloudFlush(); } });
+addEventListener('pagehide', () => cacheSave());
 addEventListener('beforeunload', e => { if (hasConn() && pendingCount()) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.ui.modal) { S.ui.modal = null; render(true); } });
 try { const th = localStorage.getItem('pml.theme'); if (th) document.documentElement.setAttribute('data-theme', th); } catch (e) { /* ignora */ }

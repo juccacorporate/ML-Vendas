@@ -35,3 +35,6 @@ HTML único, sem framework, em `/painel/` (build em `public/painel/index.html`).
 - Testes: `node painel-backend/test/backend.test.cjs` e `node painel-backend/test/proxy.test.mjs`; `painel-backend/test/dev-server.mjs <porta>` sobe o painel com planilha simulada.
 - Regras: nada de dados reais (vendas, custos, IDs de anúncio, dados de compradores) no repositório; `painel-src/seed.json`, `demo.html` e `*.xlsx` ficam no .gitignore. Ao mudar o `Code.gs` o usuário precisa colar o código de novo e implantar **Nova versão**.
 - Estoque = inicial + movimentos − unidades vendidas; estatística de reposição: ponto de pedido = μ·prazo + z·σ·√prazo.
+- Produtos são cadastro fixo (aba Produtos): importar nunca apaga nem junta; cada anúncio novo vira produto (variação/cor = produto próprio; título idêntico = mesmo produto). `archived`: 0 ativo, 1 arquivado manual, 2 automático (sem venda > 20 dias, volta se vender), 3 reativado. Excluir produto põe os anúncios em `cfg.ignoreL`.
+- Baixa automática: venda com 30+ dias sem OK/recebimento é concluída e gravada em Confirmacoes (kind `auto`).
+- Em operações em lote use `qUpMany` (o cache local é gravado com debounce; a fila guarda só a chave de vendas/produtos/movimentos).
