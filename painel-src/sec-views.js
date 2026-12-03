@@ -80,6 +80,71 @@ function vEstoque() {
   return o;
 }
 
+/* ====================== Estatística: resumo visual para reunião ====================== */
+// plano de reposição de um produto no ritmo atual
+function repPlan(x) {
+  const mu = x.mu, stock = Math.max(0, x.sk.stock);
+  if (!(mu > 0)) return null;
+  const lot = x.p.every > 0 ? x.p.every : Math.max(1, Math.ceil(mu * x.C));
+  const cycle = lot / mu;
+  const dOrder = Math.max(0, (stock - x.rop) / mu);
+  const orders = []; for (let d = dOrder; d <= 90 && orders.length < 40; d += cycle) orders.push(d);
+  return { lot, cycle, dOrder, orders, n30: orders.filter(d => d <= 30).length, cost: lot * x.p.cost, daysLeft: stock / mu };
+}
+const fmtD = d => (d < 1 ? 'hoje' : 'em ' + int(Math.round(d)) + ' dias');
+function sparkSvg(vals, col) {
+  if (!vals.length) return '';
+  const w = 120, h = 34, mx = Math.max(1, ...vals), st = vals.length > 1 ? w / (vals.length - 1) : w;
+  const pts = vals.map((v, i) => (i * st).toFixed(1) + ',' + (h - 3 - (v / mx) * (h - 8)).toFixed(1)).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="display:block"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+function meetingView(st) {
+  const a = E.anchor, W = st.W, from = dadd(a, -(W - 1));
+  const act = st.list.filter(x => x.mu > 0).map(x => ({ x, r: repPlan(x) })).sort((p, q) => p.r.dOrder - q.r.dOrder || q.x.mu - p.x.mu);
+  const idle = st.list.filter(x => !(x.mu > 0));
+  if (!act.length) return `<section class="card"><header><h3>${ico('trend')}Ritmo de saída e reposição</h3></header><div class="empty">Nenhum produto com vendas nos últimos ${W} dias.</div></section>`;
+  const units = sum(act, o => sum(o.x.ser, v => v)), perDay = units / W;
+  const d30 = sum(act, o => o.x.mu * 30), c30 = sum(act, o => o.x.mu * 30 * o.x.p.cost), ord30 = sum(act, o => o.r.n30);
+  const next = act[0];
+  const H = 60, pct = d => Math.max(0, Math.min(100, d / H * 100));
+  const ticks = []; for (let d = 0; d <= H; d += 7) ticks.push(d);
+  const colOf = x => (x.status === 'ruptura' || x.status === 'comprar' ? 'var(--bad)' : x.status === 'planejar' ? 'var(--warn)' : 'var(--good)');
+  const gantt = `<div class="rz-gantt">
+    <div class="rz-row rz-head"><div></div><div class="rz-track">${ticks.map(d => `<span class="rz-tick" style="left:${pct(d)}%">${d === 0 ? 'hoje' : dbr(dadd(a, d))}</span>`).join('')}</div></div>
+    ${act.map(({ x, r }) => `<div class="rz-row" data-act="spick" data-id="${x.p.id}" title="Clique para ver a análise detalhada">
+      <div class="rz-name"><b>${esc(x.p.name)}</b><span class="hint">${nf2.format(x.mu)} un./dia · saldo ${int(x.sk.stock)}</span></div>
+      <div class="rz-track">${ticks.map(d => `<i class="rz-grid" style="left:${pct(d)}%"></i>`).join('')}
+        <div class="rz-bar" style="width:${pct(r.daysLeft)}%;background:${colOf(x)}"${tipAttr([x.p.name, 'Estoque atual: ' + int(x.sk.stock) + ' un.', x.sk.stock > 0 ? 'Dura ~' + int(r.daysLeft) + ' dias (até ' + dbry(dadd(a, Math.floor(r.daysLeft))) + ')' : 'Sem estoque'])}>${r.daysLeft >= 6 ? `<span>${int(r.daysLeft)} d</span>` : ''}</div>
+        ${r.orders.filter(d => d <= H).map((d, i) => `<span class="rz-ord ${i === 0 ? 'first' : ''}" style="left:${pct(d)}%"${tipAttr([(i === 0 ? 'Próximo pedido' : (i + 1) + 'º pedido') + ': ' + (d < 1 ? 'fazer agora' : dbry(dadd(a, Math.floor(d)))), 'Comprar ~' + int(r.lot) + ' un. (' + brl(r.cost) + ')', 'Ritmo: 1 pedido a cada ' + int(Math.round(r.cycle)) + ' dias'])}></span>`).join('')}
+      </div></div>`).join('')}
+    <div class="rz-legend"><span><i style="background:var(--good)"></i>estoque cobre com folga</span><span><i style="background:var(--warn)"></i>planejar compra</span><span><i style="background:var(--bad)"></i>comprar agora</span><span><i class="rz-dia"></i>data de pedido (no ritmo atual)</span></div></div>`;
+  const cards = act.map(({ x, r }) => {
+    const [lb, cl] = STAT_LABEL[x.status], sold = sum(x.ser, v => v), wk = x.wk.slice().reverse();
+    const tr = x.trend == null ? '' : `<span class="chip ${x.trend >= 0 ? 'good' : 'bad'}" title="Últimos 14 dias contra os 14 anteriores">${x.trend >= 0 ? '▲' : '▼'} ${x.trend > 3 ? '>300' : nf0.format(Math.abs(x.trend * 100))}%</span>`;
+    const cov = Math.min(100, r.daysLeft / Math.max(1, x.L + x.C) * 100);
+    return `<div class="rz-card" data-act="spick" data-id="${x.p.id}">
+      <div class="rz-top"><b class="rz-title">${esc(x.p.name)}</b><span class="chip ${cl}">${lb}</span></div>
+      <div class="rz-say">Nos últimos <b>${W} dias</b> vendemos <b class="rz-big">${int(sold)} un.</b></div>
+      <div class="rz-rhythm"><div><small>ritmo</small><b>${nf2.format(x.mu)}</b><span>un./dia</span></div><div><small>semana</small><b>${int(Math.round(x.mu * 7))}</b><span>un.</span></div><div><small>mês</small><b>${int(Math.round(x.mu * 30))}</b><span>un.</span></div><div class="rz-spark">${sparkSvg(wk, 'var(--accent)')}<span class="hint">por semana ${tr}</span></div></div>
+      <div class="rz-stock"><div class="rz-st-l">Estoque <b>${int(x.sk.stock)} un.</b> ${x.sk.stock > 0 ? `· dura <b>${int(r.daysLeft)} dias</b> (até ${dbr(dadd(a, Math.floor(r.daysLeft)))})` : x.sk.stock < 0 ? '· <b class="neg">saldo negativo</b> <span class="hint">(registre o estoque inicial ou as compras em Controle de estoque)</span>' : '· <b class="neg">acabou</b>'}</div><div class="bar"><i style="width:${cov}%;background:${colOf(x)}"></i></div></div>
+      <div class="rz-proj"><div><small>próx. 7 dias</small><b>~${int(Math.round(x.mu * 7))}</b></div><div><small>próx. 30 dias</small><b>~${int(Math.round(x.mu * 30))}</b></div><div><small>próx. 90 dias</small><b>~${int(Math.round(x.mu * 90))}</b></div></div>
+      <div class="rz-rec ${cl}">${ico('box')}<div>Nesse ritmo, <b>repor a cada ~${int(Math.max(1, Math.round(r.cycle)))} dias</b>, comprando <b>${int(r.lot)} un.</b> por pedido${x.p.cost > 0 ? ` (${brl(r.cost)})` : ''}.<br>Próximo pedido: <b>${r.dOrder < 1 ? 'fazer agora' : 'até ' + dbry(dadd(a, Math.floor(r.dOrder))) + ' (' + fmtD(r.dOrder) + ')'}</b>.</div></div>
+    </div>`;
+  }).join('');
+  return `<section class="card rz"><header><h3>${ico('trend')}Ritmo de saída e reposição</h3><span class="hint">${dbry(from)} a ${dbry(a)} · projeções no ritmo atual</span><button class="btn sm" data-act="fullscreen" title="Mostrar em tela cheia (para reunião)">Tela cheia</button></header><div class="body stack">
+    <div class="rz-lead">Nos últimos <b>${W} dias</b> (${dbr(from)} a ${dbr(a)}) vendemos <b>${int(units)} unidades</b>, uma média de <b>${nf2.format(perDay)} por dia</b>. Mantido esse ritmo, os <b>próximos 30 dias</b> pedem <b>~${int(Math.round(d30))} unidades</b>${c30 > 0 ? ` (<b>${brl(c30)}</b> em mercadoria, a custo)` : ''} e <b>${ord30} pedido(s) de reposição</b>. ${next.r.dOrder < 1 ? `<b class="neg">${esc(next.x.p.name)}</b> precisa de pedido <b class="neg">agora</b>.` : `O próximo pedido é de <b>${esc(next.x.p.name)}</b>, até <b>${dbry(dadd(a, Math.floor(next.r.dOrder)))}</b>.`}</div>
+    <div class="grid4">
+      <div class="card kpi"><div class="l">${ico('trend')}Saída no período</div><div class="v num">${int(units)} un.</div><div class="s"><span>${nf2.format(perDay)} por dia · ${int(Math.round(perDay * 7))} por semana</span></div></div>
+      <div class="card kpi"><div class="l">${ico('clock')}Demanda próximos 30 dias</div><div class="v num">~${int(Math.round(d30))} un.</div><div class="s"><span>${c30 > 0 ? brl(c30) + ' em mercadoria (custo)' : 'cadastre o custo para ver o valor'}</span></div></div>
+      <div class="card kpi"><div class="l">${ico('box')}Pedidos nos próximos 30 dias</div><div class="v num">${ord30}</div><div class="s"><span>somando todos os produtos ativos</span></div></div>
+      <div class="card kpi"><div class="l">${ico('warn')}Próximo pedido</div><div class="v num ${next.r.dOrder < 1 ? 'neg' : ''}">${next.r.dOrder < 1 ? 'agora' : dbr(dadd(a, Math.floor(next.r.dOrder)))}</div><div class="s"><span>${esc(next.x.p.name)}</span></div></div></div>
+    <div><h4 style="margin:4px 0 8px;font-size:13px">Linha do tempo dos próximos ${H} dias <span class="hint">(barra = quanto o estoque atual dura · losango = quando fazer cada pedido)</span></h4>${gantt}</div>
+    <div class="rz-cards">${cards}</div>
+    ${idle.length ? `<p class="hint" style="margin:0">Sem saída nos últimos ${W} dias: ${idle.map(x => esc(x.p.name) + (x.sk.stock > 0 ? ' (' + int(x.sk.stock) + ' un. paradas)' : '')).join(' · ')}.</p>` : ''}
+    <p class="hint" style="margin:0">Como as contas são feitas: ritmo = média de unidades por dia na janela escolhida. "Repor a cada" = tamanho do pedido ÷ ritmo. O tamanho do pedido é o lote de recompra do produto (Controle de estoque) ou, se não houver, o suficiente para ${S.cfg.cover} dias. A data do pedido é quando o estoque chega ao ponto de pedido (ritmo × prazo do fornecedor + folga de segurança).</p>
+  </div></section>`;
+}
+
 /* ====================== Estatística de saídas ====================== */
 function vEstatistica() {
   const st = statsAll();
@@ -97,6 +162,7 @@ function vEstatistica() {
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Nível de serviço<select data-bind="cfg_service">${[90, 95, 98].map(v => `<option value="${v}" ${S.cfg.service === v ? 'selected' : ''}>${v}% (folga de segurança)</option>`).join('')}</select></label>
     <span class="hint" style="margin-left:auto;max-width:420px">A análise usa as saídas dos últimos ${st.W} dias${st.W < S.cfg.win ? ' (todo o histórico disponível)' : ''}. Produtos podem ter prazo e cobertura próprios no detalhe.</span></div></section>
+  ${meetingView(st)}
   <div class="grid4">
     <div class="card kpi"><div class="l">${ico('warn')}Comprar agora</div><div class="v num ${buy.length ? 'neg' : ''}">${buy.length}</div><div class="s"><span>abaixo do ponto de pedido ou sem estoque</span></div></div>
     <div class="card kpi"><div class="l">${ico('cash')}Investimento sugerido</div><div class="v num">${brl(invest)}</div><div class="s"><span>${buy.length + plan.length} produto(s) · cobre ${S.cfg.cover} dias</span></div></div>
