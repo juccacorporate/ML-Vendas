@@ -1,0 +1,160 @@
+/* ====================== produtos: vínculo entre anúncio e produto ====================== */
+const titleKey = t => norm(t).replace(/[^a-z0-9 .\-]/g, ' ').split(' ').filter(Boolean).slice(0, 4).join(' ');
+function shortName(t) { return t.replace(/\s+/g, ' ').split(' ').slice(0, 6).join(' '); }
+const NOLISTING = '(sem anúncio)';
+function ensureProducts() {
+  const byL = {}; S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; }));
+  const touched = new Set();
+  for (const l of S.lines) {
+    const lid = l.lid || NOLISTING;
+    if (byL[lid]) continue;
+    const k = titleKey(l.title);
+    let p = k && S.products.find(q => q.key && q.key === k);
+    if (!p) { p = { id: uid(), key: k, name: shortName(l.title || 'Produto sem título'), cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); }
+    p.listings.push(lid); byL[lid] = p; touched.add(p);
+  }
+  touched.forEach(p => { if (hasConn() && Cloud.loaded) pushProduct(p); });
+  return touched.size > 0;
+}
+
+/* ====================== cálculo (regras herdadas do painel atual) ====================== */
+const REFUND_RE = /cancelad|devolvid|devolucao (a caminho|finalizada|revisada)|reembols|nao entregue|pacote cancelado/;
+let E = [], PBY = {}, LBY = {};
+function compute() {
+  _stc = null;
+  if (ensureProducts() && !hasConn()) cacheSave();
+  PBY = {}; LBY = {}; S.products.forEach(p => { PBY[p.id] = p; p.listings.forEach(l => { LBY[l] = p; }); });
+  const tax = S.cfg.tax, banned = S.cfg.banned.map(norm).filter(Boolean);
+  const anchor = S.lines.reduce((m, l) => (l.day > m ? l.day : m), TODAY);
+  E = S.lines.filter(l => !banned.length || !banned.some(b => norm(l.title + ' ' + l.lid).includes(b))).map(l => {
+    const p = LBY[l.lid || NOLISTING] || null;
+    const cost = p ? p.cost : 0;
+    const st = norm(l.st);
+    const refunded = !!l.cancel || (REFUND_RE.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
+    const risk = !refunded && (l.clm || /reclamacao|mediacao|devolvemos|nao entregue/.test(st));
+    const cmv = refunded ? 0 : cost * l.units;
+    const taxv = refunded ? 0 : l.rev * tax / 100;
+    const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf));
+    let loss = 0;
+    if (refunded) loss = (S.cfg.lossShip ? l.shf : 0) + (l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0);
+    const profit = refunded ? -loss : l.tot - cmv - taxv;
+    const rel = dadd(l.day, 30);
+    const manual = !!S.ok[l.id] || !!S.recv[l.id];
+    const aged = ddiff(anchor, l.day) >= 30;
+    const bucket = refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
+    const left = Math.max(0, ddiff(rel, anchor));
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket,
+      noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
+  }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
+  E.anchor = anchor;
+  E.first = S.lines.reduce((m, l) => (!m || l.day < m ? l.day : m), '') || anchor;
+}
+function range() {
+  const u = S.ui, a = E.anchor;
+  if (u.period === 'hoje') return [a, a];
+  if (u.period === '7d') return [dadd(a, -6), a];
+  if (u.period === '30d') return [dadd(a, -29), a];
+  if (u.period === '90d') return [dadd(a, -89), a];
+  if (u.period === 'custom' && u.from && u.to) return u.from <= u.to ? [u.from, u.to] : [u.to, u.from];
+  return [E.first || a, a];
+}
+const inR = (x, r) => x.day >= r[0] && x.day <= r[1];
+function prevRange(r) { const n = ddiff(r[1], r[0]) + 1; return [dadd(r[0], -n), dadd(r[0], -1)]; }
+function agg(arr) {
+  const ok = arr.filter(x => !x.refunded);
+  const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shf - x.shr), outros: sum(ok, x => x.outros),
+    cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.tot),
+    real: sum(arr.filter(x => x.bucket === 'real'), x => x.profit), prev: sum(arr.filter(x => x.bucket === 'prev'), x => x.profit),
+    cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.tot), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.tot),
+    loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
+  a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
+  a.ticket = safeDiv(a.rev, a.n); a.mc = a.cmv > 0 ? a.profit / a.cmv : null; a.mv = a.rev > 0 ? a.profit / a.rev : null;
+  return a;
+}
+const marg = x => (S.ui.margin === 'custo' ? x.mc : x.mv);
+
+/* ====================== estoque: saldo = base + movimentos − vendas ====================== */
+const MOVE_TYPES = { compra: 'Compra (entrada)', ajuste: 'Ajuste de inventário', perda: 'Perda / avaria', devolucao: 'Devolução ao estoque' };
+function stockOf(p) {
+  const L = E.filter(x => x.pid === p.id && !x.refunded), sold = sum(L, x => x.units);
+  const mv = S.moves.filter(m => m.pid === p.id);
+  const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), adj = sum(mv.filter(m => m.type !== 'compra'), m => m.qty);
+  const stock = p.stock + bought + adj - sold;
+  const a = E.anchor, last = dadd(a, -13), u14 = sum(L.filter(x => x.day >= last), x => x.units) / 14;
+  const buys = mv.filter(m => m.type === 'compra');
+  const lastBuy = buys.reduce((m, c) => (c.date > m ? c.date : m), ''), since = sum(L.filter(x => !lastBuy || x.day >= lastBuy), x => x.units);
+  const lastCost = buys.length ? buys.slice().sort((x, y) => y.date.localeCompare(x.date))[0].cost : 0;
+  return { sold, bought, adj, stock, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv, value: Math.max(0, stock) * p.cost, lastCost };
+}
+// razão do ledger (kardex): saldo dia a dia
+function kardex(p) {
+  const rows = [{ date: '', type: 'base', desc: 'Estoque inicial cadastrado', qin: p.stock, qout: 0 }];
+  S.moves.filter(m => m.pid === p.id).forEach(m => rows.push({ date: m.date, type: m.type, desc: (MOVE_TYPES[m.type] || m.type) + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : ''), qin: m.qty > 0 ? m.qty : 0, qout: m.qty < 0 ? -m.qty : 0, mid: m.id }));
+  const byDay = {}; E.filter(x => x.pid === p.id && !x.refunded).forEach(x => { byDay[x.day] = (byDay[x.day] || 0) + x.units; });
+  Object.entries(byDay).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: 'Vendas do dia', qin: 0, qout: u }));
+  rows.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.type === 'base' ? -1 : 0));
+  let bal = 0; rows.forEach(r => { bal += r.qin - r.qout; r.bal = bal; });
+  return rows;
+}
+
+/* ====================== estatística de saídas e reposição ====================== */
+const Z = { 90: 1.28, 95: 1.65, 98: 2.05 };
+const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+const stdev = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1)); };
+function daily(pid, days, endKey) {
+  const end = endKey || E.anchor, out = new Array(days).fill(0), idx = {};
+  for (let i = 0; i < days; i++) idx[dadd(end, -(days - 1 - i))] = i;
+  E.forEach(x => { if (x.pid === pid && !x.refunded && x.day in idx) out[idx[x.day]] += x.units; });
+  return out;
+}
+let _stc = null;
+function statsAll() { return _stc || (_stc = statsCompute()); }
+function statsCompute() {
+  const span = Math.max(1, ddiff(E.anchor, E.first) + 1);
+  const W = Math.max(7, Math.min(S.cfg.win, span)), z = Z[S.cfg.service] || 1.65;
+  const list = S.products.filter(p => !p.archived && (p.listings.length)).map(p => {
+    const ser = daily(p.id, W), mu = mean(ser), sd = stdev(ser);
+    const sk = stockOf(p), L = p.lead || S.cfg.lead, C = p.cover || S.cfg.cover;
+    const ss = z * sd * Math.sqrt(L), rop = mu * L + ss;
+    const t14 = mean(ser.slice(-14)), p14 = ser.length >= 28 ? mean(ser.slice(-28, -14)) : null;
+    const trend = p14 && p14 > 0 ? t14 / p14 - 1 : null;
+    const daysLeft = mu > 0 ? Math.max(0, sk.stock) / mu : null;
+    const target = mu * (L + C) + ss;
+    let sugg = mu > 0 ? Math.max(0, Math.ceil(target - sk.stock)) : 0;
+    if (sugg > 0 && p.every > 0) sugg = Math.ceil(sugg / p.every) * p.every;
+    const profit = sum(E.filter(x => x.pid === p.id && x.day > dadd(E.anchor, -W)), x => x.profit);
+    const weeks = Math.min(8, Math.floor(span / 7)); const wk = [];
+    for (let i = 0; i < weeks; i++) wk.push(sum(daily(p.id, 7, dadd(E.anchor, -7 * i)), x => x));
+    const cvw = wk.length >= 3 && mean(wk) > 0 ? stdev(wk) / mean(wk) : null;
+    let status = 'ok';
+    if (mu <= 0) status = sk.stock <= 0 && sk.sold > 0 ? 'semgiro' : 'semgiro';
+    else if (sk.stock <= 0) status = 'ruptura';
+    else if (sk.stock <= rop) status = 'comprar';
+    else if (daysLeft != null && daysLeft <= L + 7) status = 'planejar';
+    return { p, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
+  });
+  const tp = sum(list.filter(x => x.profit > 0), x => x.profit) || 1;
+  let cum = 0;
+  list.slice().sort((a, b) => b.profit - a.profit).forEach(x => { cum += Math.max(0, x.profit); const sh = cum / tp; x.abc = x.profit <= 0 ? 'C' : sh <= .8 ? 'A' : sh <= .95 ? 'B' : 'C'; x.share = Math.max(0, x.profit) / tp; x.cum = sh; });
+  list.forEach(x => { x.xyz = x.cvw == null ? '—' : x.cvw < .25 ? 'X' : x.cvw < .5 ? 'Y' : 'Z'; });
+  return { list, W, z, span };
+}
+function weekdayProfile(pid) {
+  const span = Math.max(1, ddiff(E.anchor, E.first) + 1), days = Math.min(56, span), tot = [0, 0, 0, 0, 0, 0, 0], cnt = [0, 0, 0, 0, 0, 0, 0];
+  const ser = daily(pid, days);
+  ser.forEach((u, i) => { const d = dparse(dadd(E.anchor, -(days - 1 - i))).getDay(); tot[d] += u; cnt[d]++; });
+  return tot.map((t, i) => (cnt[i] ? t / cnt[i] : 0));
+}
+const STAT_LABEL = { ruptura: ['Sem estoque', 'bad'], comprar: ['Comprar agora', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Estoque ok', 'good'], semgiro: ['Sem giro no período', ''] };
+const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
+
+/* ====================== caixa e patrimônio (do painel original) ====================== */
+function caixa() {
+  const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra'), m => m.qty * m.cost);
+  const real = E.filter(x => x.bucket === 'real'), prev = E.filter(x => x.bucket === 'prev');
+  const entradas = sum(real, x => x.tot - x.tax), perdas = sum(E, x => x.loss);
+  const cash = S.cfg.capital - invest + entradas - perdas;
+  const stockCost = sum(S.products, p => stockOf(p).value);
+  const receber = sum(prev, x => x.tot - x.tax);
+  return { invest, entradas, perdas, cash, stockCost, receber, equity: cash + stockCost + receber };
+}

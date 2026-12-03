@@ -27,3 +27,11 @@ A **planilha do Google Sheets é a fonte da verdade** (via Google Apps Script pu
 ## Pontos conhecidos
 - A senha do painel é validada no navegador (`App.tsx`) — não é segurança real. Ideal: autenticação no servidor.
 - Os scripts `fix_*.py`, `patch_*.py`, `rewrite_*.py` na raiz são resíduos do desenvolvimento no AI Studio e não fazem parte do app.
+
+## Painel ML (novo dashboard, independente do app React)
+HTML único, sem framework, em `/painel/` (build em `public/painel/index.html`). Banco = Google Sheets via Apps Script próprio.
+- Fontes em `painel-src/` (`sec-state/calc/views/app.js` + `base-v1.html`); `node painel-src/build.cjs` gera `public/painel/index.html` (modo público: **sem dados**). `--demo <xlsx>` gera `painel-src/demo.html` com dados reais (nunca commitar).
+- Backend: `painel-backend/Code.gs` (abas Vendas, Produtos, Movimentos, Confirmacoes, Config, Importacoes; token; LockService; `replace` recusa lista vazia). Proxy: `api/painel.js` + `api/_lib/painelProxy.js` (reusa helpers de `sheetsProxy.js`; env opcionais `PAINEL_WEBAPP_URL`, `PAINEL_TOKEN`).
+- Testes: `node painel-backend/test/backend.test.cjs` e `node painel-backend/test/proxy.test.mjs`; `painel-backend/test/dev-server.mjs <porta>` sobe o painel com planilha simulada.
+- Regras: nada de dados reais (vendas, custos, IDs de anúncio, dados de compradores) no repositório; `painel-src/seed.json`, `demo.html` e `*.xlsx` ficam no .gitignore. Ao mudar o `Code.gs` o usuário precisa colar o código de novo e implantar **Nova versão**.
+- Estoque = inicial + movimentos − unidades vendidas; estatística de reposição: ponto de pedido = μ·prazo + z·σ·√prazo.

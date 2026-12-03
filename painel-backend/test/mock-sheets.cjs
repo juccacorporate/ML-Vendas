@@ -1,0 +1,55 @@
+// Simula o ambiente do Google Apps Script (planilha em memória) para rodar o Code.gs de verdade em testes e no desenvolvimento local.
+const vm = require('vm');
+const fs = require('fs');
+const path = require('path');
+
+function createEnv(token) {
+  const sheets = {};            // nome -> { cells: Map, formats: {col: fmt}, frozen }
+  const props = {};
+  let lockHeld = false;
+
+  function mkSheet(name) {
+    const st = { name, rows: [], fmt: {}, maxRows: 1000 };
+    const sheet = {
+      getLastRow: () => { let n = 0; st.rows.forEach((r, i) => { if (r && r.some(v => v !== '' && v != null)) n = i + 1; }); return n; },
+      getLastColumn: () => st.rows.reduce((m, r) => Math.max(m, r ? r.length : 0), 0),
+      getMaxRows: () => st.maxRows,
+      setFrozenRows() {},
+      getRange(r, c, nr = 1, nc = 1) {
+        return {
+          getValues: () => { const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) { const v = (st.rows[r - 1 + i] || [])[c - 1 + j]; row.push(v === undefined ? '' : v); } o.push(row); } return o; },
+          setValues: (vals) => { vals.forEach((rowVals, i) => { const rr = (st.rows[r - 1 + i] = st.rows[r - 1 + i] || []); rowVals.forEach((v, j) => { const isText = st.fmt[c + j] === '@'; rr[c - 1 + j] = isText && v !== '' && v != null ? String(v) : v; }); }); return this; },
+          clearContent: () => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (st.rows[r - 1 + i]) st.rows[r - 1 + i][c - 1 + j] = ''; },
+          getNumberFormat: () => st.fmt[c] || 'General',
+          setNumberFormat: (f) => { for (let j = 0; j < nc; j++) st.fmt[c + j] = f; },
+          setFontWeight() {}
+        };
+      }
+    };
+    sheet._st = st; return sheet;
+  }
+  const ss = {
+    getSheetByName: (n) => sheets[n] || null,
+    insertSheet: (n) => (sheets[n] = mkSheet(n))
+  };
+  const ctx = {
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => { if (lockHeld) return false; lockHeld = true; return true; }, releaseLock: () => { lockHeld = false; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
+    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) },
+    Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
+    console
+  };
+  vm.createContext(ctx);
+  let code = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
+  if (token) code = code.replace("var TOKEN = '__TOKEN__';", `var TOKEN = '${token}';`);
+  vm.runInContext(code, ctx);
+  return {
+    sheets, props, ctx,
+    get: (params) => JSON.parse(ctx.doGet({ parameter: params }).text),
+    post: (body, params = {}) => JSON.parse(ctx.doPost({ postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) }, parameter: params }).text),
+    setLock: (v) => { lockHeld = v; }
+  };
+}
+module.exports = { createEnv };

@@ -1,0 +1,314 @@
+/* ====================== estrutura da página ====================== */
+const ROUTES = {
+  visao: ['Visão geral', 'grid', vVisao], produtos: ['Lucro por produto', 'tag', vProdutos], vendas: ['Histórico de vendas', 'list', vVendas], estoque: ['Controle de estoque', 'box', vEstoque],
+  estatistica: ['Estatística e reposição', 'trend', vEstatistica], importar: ['Importe do Mercado Livre', 'up', vImportar], planilha: ['Planilha (banco de dados)', 'cash', vPlanilha], calculadora: ['Calculadora ML', 'calc', vCalc]
+};
+const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
+const HREV = { visao: 'visao-geral' };
+function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
+function statusHtml() {
+  const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const n = pendingCount();
+  const m = { demo: ['Demonstração', ''], off: ['Sem planilha conectada', 'warn'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando ' + n + ' alteração(ões)…', 'warn'], ok: ['Salvo na planilha' + (t ? ' · ' + t : ''), 'good'], error: ['Erro ao sincronizar' + (n ? ' · ' + n + ' pendente(s)' : ''), 'bad'] }[Cloud.status] || ['', ''];
+  return `<a class="chip ${m[1]}" href="#planilha" title="${esc(Cloud.err || 'Estado da conexão com a planilha')}">${m[0]}</a>`;
+}
+function renderStatus() { $$('.cstat').forEach(e => { e.innerHTML = statusHtml(); }); }
+function renderSide() {
+  const item = k => `<a class="nav ${S.ui.route === k ? 'on' : ''}" href="#${HREV[k] || k}">${ico(ROUTES[k][1])}<span>${ROUTES[k][0]}</span>${k === 'estatistica' && statsAll().list.some(x => x.status === 'comprar' || x.status === 'ruptura') ? '<span class="badge">!</span>' : ''}</a>`;
+  const dayz = S.lines.map(l => l.day).sort(), withCost = S.products.filter(p => p.cost > 0).length;
+  $('#side').innerHTML = `<div class="brand"><i>${ico('bolt', 15)}</i><span>Painel ML</span></div>
+  <div class="grp"><h6>Gestão</h6>${['visao', 'produtos', 'vendas', 'estoque', 'estatistica'].map(item).join('')}</div>
+  <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
+  <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
+  <div class="cstat">${statusHtml()}</div>
+  <div class="bar"><i style="width:${Math.round(100 * withCost / Math.max(1, S.products.length))}%"></i></div><span>${withCost} de ${S.products.length} produtos com custo</span></div>`;
+}
+const inRange = x => inR(x, range());
+function renderTop() {
+  const u = S.ui, rt = ROUTES[u.route];
+  const P = [['hoje', 'Hoje'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['tudo', 'Tudo'], ['custom', 'Período']];
+  const showP = ['visao', 'produtos', 'vendas'].includes(u.route);
+  $('#top').innerHTML = `<h1>${ico(rt[1], 18)}${rt[0]}</h1>
+  ${u.route === 'vendas' ? `<div class="search">${ico('search', 15)}<input id="q" type="text" placeholder="Buscar venda, produto ou estado…" value="${esc(u.q)}" data-bind="q"></div>` : ''}
+  ${showP ? `<div class="seg">${P.map(([k, l]) => `<button data-act="ui" data-k="period" data-v="${k}" class="${u.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="dates ${u.period === 'custom' ? 'show' : ''}"><input type="date" id="df" data-bind="from" value="${u.from}"><span class="hint">até</span><input type="date" id="dt" data-bind="to" value="${u.to}"></div>` : ''}
+  <span class="cstat">${statusHtml()}</span>
+  <button class="btn" data-act="theme" title="Alternar tema">${ico('sun', 15)}</button>
+  <a class="btn pri" href="#importar">${ico('up', 15)}Importar</a>`;
+}
+let lastRoute = null;
+function render(keepScroll) {
+  compute();
+  S.ui.route = route();
+  const sy = window.scrollY, ae = document.activeElement, aid = ae && ae.id;
+  renderSide(); renderTop();
+  $('#page').innerHTML = ROUTES[S.ui.route][2]();
+  $('#modal').innerHTML = modalHtml();
+  if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+  document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
+  drawCharts(); bindDrops();
+  if (keepScroll || lastRoute === S.ui.route) window.scrollTo(0, sy); else window.scrollTo(0, 0);
+  lastRoute = S.ui.route;
+  if (aid && $('#' + aid) && aid !== 'q') { try { $('#' + aid).focus(); } catch (e) { /* ignora */ } }
+}
+
+/* ====================== importação ====================== */
+function readFile(file) {
+  return new Promise((res, rej) => {
+    if (typeof XLSX === 'undefined') { rej(new Error('A biblioteca de leitura de Excel não carregou. Verifique a conexão e recarregue a página.')); return; }
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Não consegui abrir o arquivo.'));
+    fr.onload = () => { try { const wb = XLSX.read(fr.result, { type: 'array' }); res(wb.SheetNames.map(n => ({ name: n, m: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) }))); } catch (e) { rej(new Error('Arquivo ilegível: ' + e.message)); } };
+    fr.readAsArrayBuffer(file);
+  });
+}
+const SAME_F = ['st', 'units', 'rev', 'fee', 'shr', 'shf', 'tot', 'disc', 'ref', 'sur', 'inst', 'lid', 'title'];
+async function onSales(file) {
+  S.ui.err = ''; S.ui.preview = null; S.ui.msg1 = '';
+  try {
+    const sheets = await readFile(file); let lines = null, err;
+    for (const sh of sheets) { try { lines = parseMatrix(sh.m); if (lines.length) break; } catch (e) { err = e; } }
+    if (!lines || !lines.length) throw err || new Error('Nenhuma venda encontrada no arquivo.');
+    const have = new Map(S.lines.map(l => [l.id, l])), days = lines.map(l => l.day).sort();
+    let novas = 0, mudou = 0, igual = 0;
+    lines.forEach(l => { const o = have.get(l.id); if (!o) novas++; else if (SAME_F.some(k => String(o[k]) !== String(l[k]))) mudou++; else igual++; });
+    S.ui.preview = { name: file.name, lines, first: days[0], last: days[days.length - 1], novas, mudou, igual, packs: lines.packs || 0 };
+  } catch (e) { S.ui.err = e.message; }
+  render(true);
+}
+async function onRecv(file) {
+  S.ui.msg2 = '';
+  try {
+    const sheets = await readFile(file), ids = new Set(S.lines.map(l => l.id)); let found = 0, rel = 0;
+    for (const sh of sheets) for (const row of sh.m) {
+      const txt = norm(row.join(' '));
+      const idm = (row.map(String).join(' ').match(/\d{13,20}/g) || []).filter(i => ids.has(i));
+      if (!idm.length) continue; found++;
+      if (/libera|disponivel|pago|aprovado/.test(txt) && !/cancel|estorn|devol|reembols/.test(txt)) { idm.forEach(i => { if (!S.recv[i]) { S.recv[i] = 1; pushConfirm(i, 'recv', true); } }); rel++; }
+    }
+    S.ui.msg2 = found ? `${found} linha(s) com número de venda conhecido; ${rel} marcada(s) como liberada(s) e agora contam como lucro realizado.` : 'Não encontrei números de venda conhecidos nessa planilha. Se o formato for diferente, me envie um exemplo para ajustar a leitura.';
+    cacheSave();
+  } catch (e) { S.ui.msg2 = e.message; }
+  render(true);
+}
+async function onCatalog(file) {
+  S.ui.err3 = ''; S.ui.catPreview = null; S.ui.msg3 = '';
+  try {
+    const sheets = await readFile(file), items = [];
+    for (const sh of sheets) {
+      const h = sh.m.findIndex((r, i) => i < 12 && (r || []).some(c => /nome|produto|titulo|descri/.test(norm(c))));
+      if (h < 0) continue;
+      const H = sh.m[h].map(norm), ix = re => H.findIndex(c => re.test(c));
+      const cn = ix(/nome|produto|titulo|descri/), cc = ix(/custo|compra|cmv/), cs = ix(/estoque|qtd|quantidade/);
+      for (const r of sh.m.slice(h + 1)) {
+        const name = String(r[cn] || '').trim(); if (!name) continue;
+        const ids = (r.map(String).join(' ').match(/MLB[U]?\d+/gi) || []).map(s => s.toUpperCase());
+        const it = { name, cost: cc >= 0 ? num(r[cc]) : null, stock: cs >= 0 ? num(r[cs]) : null, ids };
+        it.p = S.products.find(p => ids.some(i => p.listings.includes(i)) || norm(p.name) === norm(name)) || null; items.push(it);
+      }
+    }
+    if (!items.length) throw new Error('Não encontrei uma coluna de nome/produto nessa planilha.');
+    S.ui.catPreview = { name: file.name, items };
+  } catch (e) { S.ui.err3 = e.message; }
+  render(true);
+}
+function bindDrops() {
+  [['drop1', 'f1', onSales], ['drop2', 'f2', onRecv], ['drop3', 'f3', onCatalog]].forEach(([d, f, fn]) => {
+    const dz = document.getElementById(d), fi = document.getElementById(f); if (!dz) return;
+    fi.addEventListener('change', () => { if (fi.files[0]) fn(fi.files[0]); });
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+    dz.addEventListener('drop', e => { const f0 = e.dataTransfer && e.dataTransfer.files[0]; if (f0) fn(f0); });
+  });
+}
+
+/* ====================== ações ====================== */
+const findLine = id => S.lines.find(l => l.id === id);
+const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+function saveManual(id) {
+  const p = PBY[val('mp')], q = Math.max(1, Math.round(Number(val('mq')) || 1)), price = Number(val('mpr')) || 0, day = val('md');
+  if (!p || !day || price <= 0) { S.ui.mErr = 'Informe produto, data e preço.'; alert_('Informe produto, data e preço unitário.'); return false; }
+  const rev = r2(q * price), fee = r2(rev * (Number(val('mfp')) || 0) / 100 + (Number(val('mfx')) || 0)), shf = r2(Number(val('msh')) || 0), shr = r2(Number(val('msr')) || 0);
+  const old = id && findLine(id);
+  const l = Object.assign(old || { sku: '', uf: '', env: '', ads: 0, clm: 0, pack: 0, sur: 0, inst: 0, disc: 0, ref: 0, cancel: 0, lossExtra: 0, lossReason: '' },
+    { id: id || 'M' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), day, ts: val('mt') || '', st: 'Venda manual', units: q, rev, fee, shr, shf, tot: r2(rev - fee - shf + shr), lid: p.listings[0] || '(manual)', title: p.name, price, manual: 1, note: val('mn') });
+  if (!old) S.lines.push(l);
+  pushLine(l); return true;
+}
+function alert_(msg) { S.ui.toast = msg; clearTimeout(alert_.t); alert_.t = setTimeout(() => { S.ui.toast = ''; const t = $('#toast'); if (t) t.hidden = true; }, 4000); const t = $('#toast'); if (t) { t.textContent = msg; t.hidden = false; } }
+function copyText(txt, el) {
+  const done = () => alert_('Copiado.');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => { if (el) { el.select(); } alert_('Selecione o texto e copie com Ctrl+C.'); });
+  else { if (el) el.select(); alert_('Selecione o texto e copie com Ctrl+C.'); }
+}
+function setMoveKind(k) { S.ui.modal = Object.assign({}, S.ui.modal, { kind: k }); }
+async function act(a, t) {
+  const u = S.ui, id = t.dataset.id;
+  switch (a) {
+    case 'ui': u[t.dataset.k] = t.dataset.v; if (t.dataset.k === 'period' && t.dataset.v === 'custom' && !u.from) { u.from = dadd(E.anchor, -29); u.to = E.anchor; } break;
+    case 'ok': { const on = !S.ok[id]; if (on) S.ok[id] = 1; else delete S.ok[id]; pushConfirm(id, 'ok', on); break; }
+    case 'okday': E.filter(x => x.day === t.dataset.k && x.bucket === 'prev').forEach(x => { S.ok[x.id] = 1; pushConfirm(x.id, 'ok', true); }); break;
+    case 'more': u.more[t.dataset.k] = 1; break;
+    case 'day': u.open[t.dataset.k] = u.open[t.dataset.k] ? 0 : 1; break;
+    case 'pick': u.prod = u.prod === id ? '' : id; break;
+    case 'spick': u.sprod = id; break;
+    case 'goprod': u.prod = id; break;
+    case 'vloss': u.vstatus = 'perda'; break;
+    case 'theme': { const cur = document.documentElement.getAttribute('data-theme'); const dark = cur ? cur === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches; document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark'); try { localStorage.setItem('pml.theme', dark ? 'light' : 'dark'); } catch (_) { /* ignora */ } drawCharts(); return; }
+    case 'newprod': { const p = { id: uid(), key: '', name: 'Novo produto', cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); pushProduct(p); break; }
+    case 'archive': { const p = PBY[id]; if (p) { p.archived = p.archived ? 0 : 1; pushProduct(p); } break; }
+    case 'kardex': u.kprod = u.kprod === id || !id ? '' : id; break;
+    case 'move': u.modal = { type: 'move', pid: id, kind: 'compra' }; break;
+    case 'mvt': setMoveKind(t.dataset.k); break;
+    case 'savemove': {
+      const p = PBY[id], k = (u.modal && u.modal.kind) || 'compra', q = Number(val('vq')), d = val('vd') || TODAY;
+      if (!p || !isFinite(q) || val('vq') === '' || (k !== 'ajuste' && k !== 'contagem' && q <= 0) || (k === 'contagem' && q < 0)) { alert_('Informe uma quantidade válida.'); return; }
+      let qty = q, type = k;
+      if (k === 'contagem') { qty = q - stockOf(p).stock; type = 'ajuste'; if (qty === 0) { alert_('A contagem já bate com o saldo. Nada a ajustar.'); return; } }
+      if (k === 'perda') qty = -Math.abs(q);
+      const cost = k === 'compra' ? Number(val('vc')) || 0 : 0, note = (k === 'contagem' ? 'contagem física de ' + q + ' un.' + (val('vn') ? ' · ' : '') : '') + val('vn');
+      const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: id, date: d, type, qty, cost, note };
+      S.moves.push(m); pushMove(m);
+      if (k === 'compra' && cost > 0 && $('#vu') && $('#vu').checked && p.cost !== cost) { p.cost = cost; pushProduct(p); }
+      u.modal = null; break;
+    }
+    case 'delmove': S.moves = S.moves.filter(m => m.id !== id); qDel('Movimentos', id); break;
+    case 'usecmp': { const p = PBY[id], s = stockOf(p); const w = sum(s.buys, m => m.qty * m.cost) / (sum(s.buys, m => m.qty) || 1); if (w > 0) { p.cost = r2(w); pushProduct(p); } break; }
+    case 'sale': u.modal = { type: 'sale', id }; break;
+    case 'newmanual': u.modal = { type: 'manual', id: '' }; break;
+    case 'mmanual': u.modal = { type: 'manual', id }; break;
+    case 'savemanual': if (!saveManual(id)) return; u.modal = null; break;
+    case 'mrefund': u.modal = { type: 'refund', id }; break;
+    case 'dorefund': { const l = findLine(id); if (l) { l.cancel = 1; l.lossExtra = Math.max(0, Number(val('rx')) || 0); l.lossReason = val('rr'); pushLine(l); } u.modal = null; break; }
+    case 'unrefund': { const l = findLine(id); if (l) { l.cancel = 0; l.lossExtra = 0; l.lossReason = ''; pushLine(l); } u.modal = null; break; }
+    case 'mdelete': u.modal = { type: 'delete', id }; break;
+    case 'dodelete': { const l = findLine(id); if (l && l.manual) { S.lines = S.lines.filter(v => v.id !== id); qDel('Vendas', id); } u.modal = null; break; }
+    case 'closemodal': u.modal = null; break;
+    case 'doimport': {
+      const pv = u.preview; if (!pv) return;
+      const m = new Map(S.lines.map(l => [l.id, l])), changed = [];
+      pv.lines.forEach(n => { const o = m.get(n.id); const row = Object.assign({}, n, o ? { manual: o.manual, cancel: o.cancel, lossExtra: o.lossExtra, lossReason: o.lossReason, note: o.note } : { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' });
+        if (!o || SAME_F.some(k => String(o[k]) !== String(row[k]))) { m.set(n.id, row); changed.push(row); } });
+      S.lines = [...m.values()]; S.source = pv.name; S.importedAt = new Date().toLocaleString('pt-BR');
+      changed.forEach(pushLine);
+      const impAt = new Date().toISOString();
+      qUp('Importacoes', impAt, { at: impAt, file: pv.name, novas: pv.novas, atualizadas: pv.mudou, linhas: pv.lines.length });
+      u.msg1 = `Importação concluída: ${pv.novas} nova(s) e ${pv.mudou} atualizada(s).` + (hasConn() ? ' Salvando na planilha…' : ''); u.preview = null; break;
+    }
+    case 'cancelimport': u.preview = null; break;
+    case 'docat': {
+      const pv = u.catPreview; if (!pv) return; let nw = 0, up = 0;
+      pv.items.forEach(it => {
+        let p = it.p;
+        if (!p) { p = { id: uid(), key: titleKey(it.name), name: it.name, cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); nw++; } else up++;
+        if (it.cost != null && it.cost > 0) p.cost = it.cost; if (it.stock != null) p.stock = it.stock;
+        it.ids.forEach(i => { if (!p.listings.includes(i)) { S.products.forEach(q => { q.listings = q.listings.filter(x => x !== i); }); p.listings.push(i); } });
+        pushProduct(p);
+      });
+      S.products.forEach(pushProduct); u.msg3 = `${nw} produto(s) criado(s) e ${up} atualizado(s).`; u.catPreview = null; break;
+    }
+    case 'cancelcat': u.catPreview = null; break;
+    case 'reset': if (DEMO) { try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } location.reload(); return; } break;
+    case 'clearcache': try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } location.reload(); return;
+    case 'calcmode': u.calc.mode = t.dataset.v; break;
+    case 'fix6': u.calc.fixed = 6; break;
+    /* conexão com a planilha */
+    case 'gentoken': u.tok = randomToken(); { const e = $('#ctok'); if (e) e.value = u.tok; } break;
+    case 'csave': {
+      const tok = (val('ctok') || '').trim(), url = (val('curl') || '').trim();
+      if (!tok) { alert_('Gere ou informe o token.'); return; }
+      Cloud.conn = { url, token: tok }; lsSet('pml.conn', Cloud.conn); u.tok = ''; u.ctest = null; Cloud.loaded = false;
+      render(true); await runTest(true); return;
+    }
+    case 'cforget': Cloud.conn = { url: '', token: '' }; lsSet('pml.conn', Cloud.conn); Cloud.loaded = false; Cloud.status = 'off'; Cloud.err = ''; break;
+    case 'ctest': render(true); await runTest(false); return;
+    case 'csync': if (hasConn()) { setStatus('syncing'); if (Cloud.loaded) await cloudFlush(true); if (await cloudLoad({ force: false })) alert_('Sincronizado.'); } render(true); return;
+    case 'cupload': {
+      S.lines.forEach(pushLine); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); pushCfg();
+      Cloud.loaded = true; await cloudFlush(true); render(true); return;
+    }
+    case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
+    default: return;
+  }
+  cacheSave(); render(true);
+}
+async function runTest(thenLoad) {
+  const msg = []; let ok = true;
+  try {
+    const p = await api('ping'); msg.push('Conexão com o Apps Script: ok (versão ' + p.version + ').');
+    const s = await api('selftest'); msg.push(s.ok ? 'Gravar, ler e apagar na planilha: ok.' : 'Autoteste falhou: ' + JSON.stringify(s)); ok = !!s.ok;
+    if (ok && thenLoad) { const had = S.lines.length; const r = await cloudLoadFirst(); msg.push(r); }
+  } catch (e) { ok = false; msg.push(e.message); setStatus('error', e.message); }
+  S.ui.ctest = { ok, msg }; render(true);
+}
+async function cloudLoadFirst() {
+  const local = { lines: S.lines.length, products: S.products.length };
+  const ok = await cloudLoad({ force: true });
+  if (!ok) return 'Não consegui ler os dados da planilha: ' + Cloud.err;
+  startPolling();
+  return S.lines.length || S.products.length ? `Dados carregados da planilha: ${S.lines.length} vendas, ${S.products.length} produtos.` + (Cloud.unsynced ? ' Os dados que estavam só neste navegador foram mantidos; use "Enviar dados deste navegador" para gravá-los.' : '') : (local.lines ? 'Planilha vazia. Use "Enviar dados deste navegador" para gravar o que você já tem aqui.' : 'Planilha vazia e pronta para receber a primeira importação.');
+}
+
+/* ====================== eventos ====================== */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  if (t.dataset.act === 'closemodal' && t.classList.contains('ov') && e.target !== t) return;
+  if (t.tagName === 'INPUT' && t.type !== 'checkbox') return;
+  act(t.dataset.act, t);
+});
+document.addEventListener('change', e => {
+  const t = e.target.closest('[data-bind]'); if (!t) return;
+  const b = t.dataset.bind, v = t.value, u = S.ui, p = t.dataset.id && PBY[t.dataset.id];
+  switch (b) {
+    case 'vprod': u.vprod = v; break;
+    case 'from': u.from = v; break;
+    case 'to': u.to = v; break;
+    case 'showArch': u.showArch = t.checked; break;
+    case 'pname': if (p) { p.name = v.trim() || p.name; pushProduct(p); } break;
+    case 'pcost': if (p) { p.cost = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pstock': if (p) { p.stock = +v || 0; pushProduct(p); } break;
+    case 'pmin': if (p) { p.min = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pevery': if (p) { p.every = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'plead': if (p) { p.lead = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'pcover': if (p) { p.cover = Math.max(0, +v || 0); pushProduct(p); } break;
+    case 'relink': { const l = t.dataset.l, to = PBY[v], touched = new Set(); S.products.forEach(q => { if (q.listings.includes(l)) { q.listings = q.listings.filter(x => x !== l); touched.add(q); } }); if (to) { to.listings.push(l); touched.add(to); } touched.forEach(pushProduct); break; }
+    case 'calc': u.calc[t.dataset.k] = t.type === 'number' ? (v === '' ? '' : +v) : v; break;
+    case 'calcprod': { const q = PBY[v]; if (q) { const L = E.filter(x => x.pid === q.id && !x.refunded), au = sum(L, x => x.units) || 1; u.calc.buy = q.cost; u.calc.ship = r2(sum(L, x => x.shf - x.shr) / au); u.calc.sale = r2(sum(L, x => x.rev) / au); } break; }
+    case 'cfg_tax': S.cfg.tax = Math.max(0, +v || 0); pushCfg(); break;
+    case 'cfg_capital': S.cfg.capital = Math.max(0, +v || 0); pushCfg(); break;
+    case 'cfg_win': S.cfg.win = +v || 30; pushCfg(); break;
+    case 'cfg_lead': S.cfg.lead = Math.max(1, +v || 15); pushCfg(); break;
+    case 'cfg_cover': S.cfg.cover = Math.max(1, +v || 30); pushCfg(); break;
+    case 'cfg_service': S.cfg.service = +v || 95; pushCfg(); break;
+    case 'lossShip': S.cfg.lossShip = v === '1'; pushCfg(); break;
+    case 'banned': S.cfg.banned = v.split('\n').map(s => s.trim()).filter(Boolean); pushCfg(); break;
+    case 'ctok': u.tok = v.trim(); return;
+    case 'curl': return;
+    default: return;
+  }
+  cacheSave(); render(true);
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.bind === 'q') { S.ui.q = t.value; clearTimeout(window.__qt); window.__qt = setTimeout(() => { const pos = t.selectionStart; cacheSave(); render(true); const n = $('#q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 220); }
+  if (t.closest && t.closest('#modal') && S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
+});
+addEventListener('hashchange', () => render());
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && pendingCount()) cloudFlush(); });
+addEventListener('beforeunload', e => { if (hasConn() && pendingCount()) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.ui.modal) { S.ui.modal = null; render(true); } });
+try { const th = localStorage.getItem('pml.theme'); if (th) document.documentElement.setAttribute('data-theme', th); } catch (e) { /* ignora */ }
+
+/* ====================== partida ====================== */
+(async function boot() {
+  const had = cacheLoad();
+  if (DEMO && !had) {
+    S.lines = parseMatrix([RAW.header, ...RAW.rows]).map(l => Object.assign(l, { manual: 0, cancel: 0, lossExtra: 0, lossReason: '', note: '' }));
+    S.products = SEED.products.map(p => Object.assign({ lead: 0, cover: 0, archived: 0 }, p)); S.cfg.tax = SEED.tax; S.source = 'exemplo (planilha de 01/12)';
+  }
+  S.lines.forEach(l => { NUMF.forEach(k => { if (typeof l[k] !== 'number') l[k] = 0; }); STRF.forEach(k => { if (typeof l[k] !== 'string') l[k] = l[k] == null ? '' : String(l[k]); }); });
+  if (!location.hash && !DEMO && !hasConn() && !S.lines.length) location.hash = '#planilha';
+  render();
+  if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) cloudFlush(); }
+})();

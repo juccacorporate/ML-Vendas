@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * depois dos cabeçalhos podia pendurar a requisição para sempre) e com nova tentativa apenas
  * para operações seguras (GET).
  */
-async function fetchText(url, { method = 'GET', headers = {}, body, retries = 0, budgetMs = TOTAL_BUDGET_MS } = {}) {
+export async function fetchText(url, { method = 'GET', headers = {}, body, retries = 0, budgetMs = TOTAL_BUDGET_MS } = {}) {
   const startedAt = Date.now();
   let lastError;
 
@@ -83,7 +83,7 @@ async function fetchText(url, { method = 'GET', headers = {}, body, retries = 0,
   throw lastError || new Error('Tempo limite de conexão excedido.');
 }
 
-function describeHttpError(status, mode) {
+export function describeHttpError(status, mode) {
   let msg = `Google Sheets API retornou status HTTP ${status}.`;
   if (status === 401 || status === 403) {
     msg = `O Google negou o acesso ao Web App do Apps Script (HTTP ${status} - "Acesso negado"). No Apps Script, abra Implantar > Gerenciar implantações > Editar e confirme: "Executar como: Eu" e "Quem pode acessar: Qualquer pessoa". Depois salve criando uma "Nova versão" e use a URL que termina com '/exec'.`;
@@ -101,11 +101,11 @@ function describeHttpError(status, mode) {
   return msg;
 }
 
-function looksLikeHtml(text) {
+export function looksLikeHtml(text) {
   return text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('<script');
 }
 
-function describeThrown(error, mode) {
+export function describeThrown(error, mode) {
   if (isAbortError(error)) {
     return mode === 'write'
       ? 'O envio de dados demorou mais do que o esperado (Tempo limite excedido). Verifique sua conexão e tente salvar novamente.'
