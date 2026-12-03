@@ -114,8 +114,11 @@ async function cloudLoad(opts = {}) {
       const has = (arr, id) => arr.some(x => x.id === id);
       const ids = { lines: new Set(cl.lines.map(x => x.id)), products: new Set(cl.products.map(x => x.id)), moves: new Set(cl.moves.map(x => x.id)) };
       S.lines.forEach(l => { if (!ids.lines.has(l.id)) { cl.lines.push(l); extra.lines.push(l); } });
-      S.products.forEach(p => { if (!ids.products.has(p.id)) { cl.products.push(p); extra.products.push(p); } });
-      S.moves.forEach(m => { if (!ids.moves.has(m.id)) { cl.moves.push(m); extra.moves.push(m); } });
+      // a planilha já tem o cadastro de produtos: a cópia local (de outro momento) não é misturada a ele
+      // (os anúncios novos são cadastrados de novo por ensureProducts a partir das vendas)
+      if (!cl.products.length) S.products.forEach(p => { if (!ids.products.has(p.id)) { cl.products.push(p); extra.products.push(p); } });
+      const pids = new Set(cl.products.map(p => p.id));
+      S.moves.forEach(m => { if (!ids.moves.has(m.id) && pids.has(m.pid)) { cl.moves.push(m); extra.moves.push(m); } });
       Object.keys(S.ok).forEach(i => { if (!cl.ok[i]) { cl.ok[i] = 1; extra.conf.push([i, 'ok']); } });
       Object.keys(S.recv).forEach(i => { if (!cl.recv[i]) { cl.recv[i] = 1; extra.conf.push([i, 'recv']); } });
       Object.keys(S.auto).forEach(i => { if (!cl.auto[i] && !cl.ok[i] && !cl.recv[i]) { cl.auto[i] = 1; extra.conf.push([i, 'auto']); } });
