@@ -23,7 +23,8 @@ function listingTitles() {
   for (const l of S.lines) { const k = l.lid || NOLISTING; if (!m[k] || l.day >= m[k].day) m[k] = { t: l.title, day: l.day }; }
   return m;
 }
-function ensureProducts() {
+function ensureProducts() { return asAuto(ensureProducts0); }
+function ensureProducts0() {
   if (!canWrite()) return false;
   const LT = listingTitles(), ign = new Set(S.cfg.ignoreL || []), byL = {}, byT = {}, touched = new Set();
   S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; const t = LT[l] && titleNorm(LT[l].t); if (t && !byT[t]) byT[t] = p; }));
@@ -31,7 +32,8 @@ function ensureProducts() {
     if (byL[lid] || ign.has(lid) || !realListing(lid)) continue;
     const tn = titleNorm(LT[lid].t);
     let p = tn && byT[tn];
-    if (!p) { p = newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))); S.products.push(p); if (tn) byT[tn] = p; }
+    // id derivado do anúncio: se duas telas cadastrarem o mesmo anúncio ao mesmo tempo, a planilha recusa o segundo (sem duplicar)
+    if (!p) { p = Object.assign(newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))), { id: 'p-' + String(lid).toLowerCase().replace(/[^a-z0-9]/g, '') }); if (S.products.some(q => q.id === p.id)) p.id = uid(); S.products.push(p); if (tn) byT[tn] = p; }
     p.listings.push(lid); byL[lid] = p; touched.add(p);
   }
   touched.forEach(pushProduct);
@@ -60,7 +62,8 @@ function migrateProducts() {
   S.cfg.pmodel = 2; pushCfg();
 }
 // produto sem venda há mais de ARCH_DAYS dias vai para o arquivo (e volta sozinho se vender de novo)
-function autoArchive() {
+function autoArchive() { asAuto(autoArchive0); }
+function autoArchive0() {
   if (!canWrite()) return;
   const last = {};
   E.forEach(x => { if (x.pid && !x.refunded && (!last[x.pid] || x.day > last[x.pid])) last[x.pid] = x.day; });
@@ -76,7 +79,8 @@ function autoArchive() {
 }
 // baixa automática: 30 dias depois da venda (janela de reembolso do ML) sem confirmação nem recebimento,
 // a venda é concluída e o registro fica gravado na aba Confirmacoes (tipo "auto").
-function autoSettle() {
+function autoSettle() { asAuto(autoSettle0); }
+function autoSettle0() {
   if (!canWrite()) return;
   const at = TODAY, add = [];
   E.forEach(x => { if (x.aged && !x.refunded && !x.ign && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });

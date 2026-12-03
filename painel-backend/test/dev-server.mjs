@@ -12,6 +12,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.argv[2] || 3940), testXlsx = process.argv[3];
 const TOKEN = 'tok-e2e';
 const sheet = createEnv(TOKEN);
+// PAINEL_DEV_SENHA=... liga a entrada por senha (como as variáveis de ambiente da Vercel)
+const ENV = process.env.PAINEL_DEV_SENHA ? { PAINEL_SENHA: process.env.PAINEL_DEV_SENHA, PAINEL_TOKEN: TOKEN, PAINEL_WEBAPP_URL: 'https://script.google.com/macros/s/AKfycbxMOCK123/exec' } : {};
 const log = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url); if (u.hostname !== 'script.google.com') throw new Error('host inesperado');
@@ -23,9 +25,10 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/api/painel') {
     let body = ''; for await (const c of req) body += c;
-    const r = await painelRequest({ method: req.method, query: Object.fromEntries(u.searchParams), headers: req.headers, body: body ? body : undefined, env: {} });
+    const r = await painelRequest({ method: req.method, query: Object.fromEntries(u.searchParams), headers: req.headers, body: body ? body : undefined, env: ENV });
     res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r.body));
   }
+  if (u.pathname === '/__dev/post') { let b = ''; for await (const c of req) b += c; const o = JSON.parse(b); o.token = TOKEN; res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(sheet.post(JSON.stringify(o)))); } // "outro navegador" gravando direto
   if (u.pathname === '/__dev/fail') { globalThis.__FAIL = u.searchParams.get('on') === '1'; res.end('ok'); return; }
   if (u.pathname === '/__dev/log') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(log)); }
   if (u.pathname === '/__dev/sheet') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(sheet.get({ action: 'read', token: TOKEN }))); }

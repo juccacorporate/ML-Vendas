@@ -11,9 +11,14 @@
  * Segurança: toda chamada precisa do TOKEN. Sem ele (ou com TOKEN não configurado) nada é lido nem gravado.
  * Proteção de dados: as gravações são por operação (inserir/atualizar/apagar linhas). Nunca existe um
  * "regravar tudo", então uma falha de rede ou um app desatualizado não apaga a planilha.
+ * Trava de conflito (versão 2): cada linha enviada traz _base = o updatedAt que o painel leu. Se a linha da
+ * planilha mudou depois disso (outro navegador gravou), a gravação daquela linha é recusada e o painel relê a
+ * planilha. No cadastro de Produtos a trava é obrigatória: um painel antigo, que não manda _base, nunca
+ * sobrescreve um produto que já existe.
  */
 var TOKEN = '__TOKEN__';
-var VERSION = 1;
+var VERSION = 2;
+var STRICT = { Produtos: 1, Movimentos: 1 }; // tabelas em que atualizar sem _base é recusado
 
 var TABLES = {
   Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],
@@ -158,15 +163,16 @@ function write_(ops) {
   try {
     var applied = 0;
     var now = new Date().toISOString();
+    var conflicts = [];
     for (var k = 0; k < ops.length; k++) {
       var o = ops[k];
-      if (o.op === 'upsert') applied += upsert_(o.t, o.rows || [], now);
+      if (o.op === 'upsert') applied += upsert_(o.t, o.rows || [], now, conflicts);
       else if (o.op === 'delete') applied += remove_(o.t, o.keys || []);
       else if (o.op === 'replace') applied += replace_(o.t, o.rows || [], !!o.force, now);
-      else if (o.op === 'set') applied += setConfig_(o.kv || {}, now);
+      else if (o.op === 'set') applied += setConfig_(o.kv || {}, now, o.base, conflicts);
     }
     SpreadsheetApp.flush();
-    return { ok: true, applied: applied, rev: bumpRev_() };
+    return { ok: true, applied: applied, rev: bumpRev_(), now: now, conflicts: conflicts };
   } finally {
     lock.releaseLock();
   }
@@ -183,8 +189,9 @@ function toRow_(head, obj, base) {
   return row;
 }
 
-function upsert_(name, rows, now) {
+function upsert_(name, rows, now, conflicts) {
   if (!rows.length) return 0;
+  conflicts = conflicts || [];
   var s = sheet_(name);
   var key = KEYS[name];
   var ki = s.head.indexOf(key);
@@ -195,10 +202,28 @@ function upsert_(name, rows, now) {
   for (var r = 0; r < data.length; r++) index[String(data[r][ki])] = r;
   var appended = [];
   var dirty = false;
+  var done = 0;
   rows.forEach(function (obj) {
     var k = String(obj[key] === undefined || obj[key] === null ? '' : obj[key]);
     if (!k) return;
-    if (Object.prototype.hasOwnProperty.call(index, k)) {
+    var known = Object.prototype.hasOwnProperty.call(index, k);
+    if (known && index[k] >= data.length) { // a mesma chave repetida nesta chamada: atualiza a linha recém-incluída
+      var ai = index[k] - data.length;
+      appended[ai] = toRow_(s.head, obj, appended[ai]);
+      if (ui >= 0) appended[ai][ui] = now;
+      done++;
+      return;
+    }
+    var exists = known;
+    var hasBase = Object.prototype.hasOwnProperty.call(obj, '_base');
+    if (ui >= 0 && hasBase) {
+      var base = String(obj._base === null || obj._base === undefined ? '' : obj._base);
+      var cur = exists ? String(data[index[k]][ui] === null || data[index[k]][ui] === undefined ? '' : data[index[k]][ui]) : '';
+      // a linha mudou na planilha depois que o painel leu (ou foi apagada / criada por outro navegador)
+      if (exists ? cur !== base : base !== '') { conflicts.push({ t: name, key: k }); return; }
+    } else if (exists && STRICT[name]) { conflicts.push({ t: name, key: k }); return; }
+    done++;
+    if (exists) {
       var row = toRow_(s.head, obj, data[index[k]]);
       if (ui >= 0) row[ui] = now;
       data[index[k]] = row;
@@ -215,7 +240,7 @@ function upsert_(name, rows, now) {
     var start = Math.max(s.sh.getLastRow(), 1) + 1;
     s.sh.getRange(start, 1, appended.length, s.head.length).setValues(appended);
   }
-  return rows.length;
+  return done;
 }
 
 function remove_(name, keys) {
@@ -250,9 +275,13 @@ function replace_(name, rows, force, now) {
   return out.length;
 }
 
-function setConfig_(kv, now) {
-  var rows = Object.keys(kv).map(function (k) { return { key: k, value: typeof kv[k] === 'object' ? JSON.stringify(kv[k]) : String(kv[k]) }; });
-  return upsert_('Config', rows, now);
+function setConfig_(kv, now, base, conflicts) {
+  var rows = Object.keys(kv).map(function (k) {
+    var r = { key: k, value: typeof kv[k] === 'object' ? JSON.stringify(kv[k]) : String(kv[k]) };
+    if (base && Object.prototype.hasOwnProperty.call(base, k)) r._base = base[k];
+    return r;
+  });
+  return upsert_('Config', rows, now, conflicts);
 }
 
 /* ---------- autoteste (botão "Testar conexão" do painel) ---------- */

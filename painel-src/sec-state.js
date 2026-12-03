@@ -18,16 +18,18 @@ function rowToLine(r) {
   const o = {};
   STRF.forEach(k => { o[k] = r[k] == null ? '' : String(r[k]); });
   NUMF.forEach(k => { const n = typeof r[k] === 'number' ? r[k] : parseFloat(String(r[k] == null ? '' : r[k]).replace(',', '.')); o[k] = isFinite(n) ? n : 0; });
+  o._u = String(r.updatedAt || ''); // versão da linha na planilha (trava de conflito)
   return o;
 }
 const lineToRow = l => { const o = {}; STRF.concat(NUMF).forEach(k => { o[k] = l[k] == null ? (NUMF.includes(k) ? 0 : '') : l[k]; }); return o; };
 const numv = (v, d = 0) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : d; };
 function rowToProduct(r) {
   return { id: String(r.id), key: String(r.key || ''), name: String(r.name || 'Produto'), cost: numv(r.cost), stock: numv(r.stock), min: numv(r.min, 5), every: numv(r.every),
-    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: Math.max(0, Math.min(3, Math.round(numv(r.archived)))) };
+    lead: numv(r.lead), cover: numv(r.cover), listings: String(r.listings || '').split('|').map(s => s.trim()).filter(Boolean), archived: Math.max(0, Math.min(3, Math.round(numv(r.archived)))), _u: String(r.updatedAt || '') };
 }
 const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived || 0 });
-const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || '') });
+const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || ''), _u: String(r.updatedAt || '') });
+const moveToRow = m => ({ id: m.id, pid: m.pid, date: m.date, type: m.type, qty: m.qty, cost: m.cost, note: m.note || '' });
 function rowsToCfg(rows) {
   const c = defaultCfg();
   rows.forEach(({ key, value }) => {
@@ -40,7 +42,10 @@ function rowsToCfg(rows) {
 }
 const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0, flexCost: c.flexCost || 0 });
 
-/* ---------- cache local (abre o painel na hora, mesmo sem internet) ---------- */
+/* ---------- cache local: só na demonstração ----------
+   Na versão publicada, vendas/produtos/movimentos NUNCA ficam guardados no navegador: toda abertura lê a planilha,
+   então não existe "cópia antiga" para mostrar números errados ou sobrescrever o banco. Só as preferências de tela
+   (período, filtros) ficam em pml.ui. */
 // Na fila, vendas/produtos/movimentos são guardados só pela chave: a linha é refeita a partir do estado ao abrir
 // (senão o cache dobra de tamanho e estoura o limite do navegador em planilhas grandes).
 const REF_T = { Vendas: () => S.lines, Produtos: () => S.products, Movimentos: () => S.moves };
@@ -59,12 +64,14 @@ function cacheSave() {
   clearTimeout(cacheSave.t); cacheSave.t = null;
   if (cacheSave.off) return false;
   const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
+  if (!DEMO) return lsSet('pml.ui', ui);
   return lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, auto: S.auto, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
     rev: Cloud.rev, loaded: Cloud.loaded, queue: packQueue(Cloud.queue), cfgQ: Cloud.cfgQ });
 }
 // várias alterações seguidas (importação, baixa automática) gravam o cache uma vez só
 function cacheSaveSoon() { if (!cacheSave.t) cacheSave.t = setTimeout(cacheSave, 300); }
 function cacheLoad() {
+  if (!DEMO) { Object.assign(S.ui, lsGet('pml.ui', {})); try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } return false; }
   const c = lsGet(CACHE_KEY, null);
   if (!c || c.v !== 2) return false;
   S.lines = c.lines || []; S.products = c.products || []; S.moves = c.moves || []; S.ok = c.ok || {}; S.recv = c.recv || {}; S.auto = c.auto || {};
@@ -75,16 +82,27 @@ function cacheLoad() {
 }
 
 /* ---------- conexão com a planilha ---------- */
+// sessão da entrada por senha (assinada pelo servidor; token e URL da planilha ficam só na Vercel)
+const readSess = () => { const s = lsGet('pml.sess', null); return s && s.s && s.exp > Date.now() ? s.s : ''; };
 const Cloud = {
-  conn: lsGet('pml.conn', { url: '', token: '' }), status: DEMO ? 'demo' : 'off', loaded: false, rev: 0, err: '', lastOk: null,
-  queue: {}, cfgQ: {}, busy: false, timer: null, retry: 0, poller: null, loading: false
+  conn: lsGet('pml.conn', { url: '', token: '' }), sess: readSess(), status: DEMO ? 'demo' : 'off', loaded: false, rev: 0, err: '', lastOk: null,
+  queue: {}, cfgQ: {}, busy: false, timer: null, retry: 0, poller: null, loading: false, script: 0, conflicts: 0
 };
-const hasConn = () => !DEMO && !!Cloud.conn.token;
+const hasConn = () => !DEMO && (!!Cloud.sess || !!Cloud.conn.token);
+function dropSession() { Cloud.sess = ''; try { localStorage.removeItem('pml.sess'); } catch (e) { /* ignora */ } }
+async function apiLogin(pw) {
+  let res, j = null;
+  try { res = await fetch('/api/painel?action=login', { headers: { 'x-painel-senha': pw }, cache: 'no-store' }); } catch (e) { throw new Error('Sem conexão com o servidor do painel.'); }
+  try { j = await res.json(); } catch (e) { /* corpo não-JSON */ }
+  if (!j || !j.ok) throw new Error((j && j.error) || 'Falha ao entrar (HTTP ' + res.status + ').');
+  return j;
+}
+async function apiModo() { try { const j = await (await fetch('/api/painel?action=modo', { cache: 'no-store' })).json(); return !!(j && j.senha); } catch (e) { return null; } }
 const pendingCount = () => Object.keys(Cloud.queue).length + Object.keys(Cloud.cfgQ).length;
 
 async function api(action, body) {
-  const headers = { 'x-painel-token': Cloud.conn.token };
-  if (Cloud.conn.url) headers['x-painel-url'] = Cloud.conn.url;
+  const headers = Cloud.sess ? { 'x-painel-sessao': Cloud.sess } : { 'x-painel-token': Cloud.conn.token };
+  if (!Cloud.sess && Cloud.conn.url) headers['x-painel-url'] = Cloud.conn.url;
   let res;
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 58000);
   try {
@@ -94,7 +112,11 @@ async function api(action, body) {
   finally { clearTimeout(to); }
   let j = null; try { j = await res.json(); } catch (e) { /* corpo não-JSON */ }
   if (!j) throw new Error('Resposta inesperada do servidor (HTTP ' + res.status + ').');
-  if (j.ok === false || !res.ok) { const er = new Error(j.error || 'Falha (HTTP ' + res.status + ').'); er.code = j.code; throw er; }
+  if (j.ok === false || !res.ok) {
+    const er = new Error(j.error || 'Falha (HTTP ' + res.status + ').'); er.code = j.code;
+    if (j.code === 'sessao') { dropSession(); Cloud.loaded = false; S.ui.loginErr = j.error; setTimeout(() => render(true), 0); }
+    throw er;
+  }
   return j;
 }
 
@@ -109,6 +131,7 @@ async function cloudLoad(opts = {}) {
     if (pendingCount() && !opts.force) throw new Error('Alterações novas durante a leitura; leitura descartada.');
     const t = j.tables || {};
     const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, auto: {}, cfg: rowsToCfg(t.Config || []) };
+    cl.cfgU = {}; (t.Config || []).forEach(r => { cl.cfgU[String(r.key)] = String(r.updatedAt || ''); });
     (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else if (c.kind === 'auto') cl.auto[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
     const firstRead = !Cloud.loaded, extra = { lines: [], products: [], moves: [], conf: [] };
     if (firstRead) { // primeira leitura neste navegador: o que só existe aqui é mantido e enviado (nunca descartado)
@@ -125,7 +148,8 @@ async function cloudLoad(opts = {}) {
       Object.keys(S.auto).forEach(i => { if (!cl.auto[i] && !cl.ok[i] && !cl.recv[i]) { cl.auto[i] = 1; extra.conf.push([i, 'auto']); } });
       if (!(t.Config || []).length) cl.cfg = S.cfg;
     }
-    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg;
+    S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg; S.cfgU = cl.cfgU;
+    Cloud.script = Number(j.version) || 1;
     const imp = (t.Importacoes || []).slice(-1)[0];
     S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));
     Cloud.unsynced = extra.lines.length + extra.products.length + extra.moves.length + extra.conf.length;
@@ -141,17 +165,21 @@ async function cloudLoad(opts = {}) {
 }
 
 /* ---------- fila de gravação (somente o que mudou; nunca "regravar tudo") ---------- */
-function qUp(t, key, row) { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; afterChange(); }
+// AUTO = alteração feita sozinha pelo painel (cadastro de anúncio novo, arquivo automático, baixa automática):
+// se conflitar com outra tela, a planilha vence em silêncio (a outra tela já fez a mesma coisa)
+let AUTO = false;
+function asAuto(fn) { const was = AUTO; AUTO = true; try { return fn(); } finally { AUTO = was; } }
+function qUp(t, key, row) { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row, auto: AUTO }; afterChange(); }
 function qDel(t, key) { Cloud.queue[t + '|' + key] = { t, op: 'delete', key }; afterChange(); }
 function qCfg(obj) { Object.assign(Cloud.cfgQ, obj); afterChange(); }
 const pushLine = l => qUp('Vendas', l.id, lineToRow(l));
 const pushProduct = p => qUp('Produtos', p.id, productToRow(p));
-const pushMove = m => qUp('Movimentos', m.id, m);
+const pushMove = m => qUp('Movimentos', m.id, moveToRow(m));
 const pushConfirm = (id, kind, on) => on ? qUp('Confirmacoes', id, { id, kind, at: new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
 const pushCfg = () => qCfg(cfgToKv(S.cfg));
 // várias linhas de uma vez (ex.: baixa automática de centenas de vendas) sem regravar o cache a cada uma
-function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row }; }); afterChange(); }
-const canWrite = () => !hasConn() || Cloud.loaded;
+function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row, auto: AUTO }; }); afterChange(); }
+const canWrite = () => DEMO || Cloud.loaded; // nada é gravado (nem em memória) antes de ler a planilha
 function afterChange() {
   cacheSaveSoon();
   if (!hasConn()) { renderStatus(); return; }
@@ -166,22 +194,35 @@ async function cloudFlush(force) {
   const cfgKeys = Object.keys(Cloud.cfgQ);
   if (!entries.length && !cfgKeys.length) { if (Cloud.status === 'pending') setStatus('ok'); return; }
   Cloud.busy = true; setStatus('syncing');
+  let conflicts = 0, userConf = 0;
   try {
+    // trava de conflito: cada linha vai com _base = a versão (updatedAt) que este navegador leu da planilha
+    const objs = {}, objOf = (t, key) => { if (!REF_T[t]) return null; const m = objs[t] || (objs[t] = new Map(REF_T[t]().map(x => [String(x.id), x]))); return m.get(String(key)) || null; };
+    const withBase = e => { if (!REF_T[e.t]) return e.row; const o = objOf(e.t, e.key); return Object.assign({}, e.row, { _base: o && o._u ? o._u : '' }); };
     const by = {};
     entries.forEach(([k, e]) => { const b = (by[e.t] = by[e.t] || { up: [], del: [] }); (e.op === 'upsert' ? b.up : b.del).push([k, e]); });
     const ops = [], meta = []; // meta[i] = entradas da fila cobertas por ops[i]
     Object.entries(by).forEach(([t, b]) => {
-      for (let i = 0; i < b.up.length; i += CHUNK) { const part = b.up.slice(i, i + CHUNK); ops.push({ t, op: 'upsert', rows: part.map(x => x[1].row) }); meta.push(part); }
+      for (let i = 0; i < b.up.length; i += CHUNK) { const part = b.up.slice(i, i + CHUNK); ops.push({ t, op: 'upsert', rows: part.map(x => withBase(x[1])) }); meta.push(part); }
       for (let i = 0; i < b.del.length; i += 200) { const part = b.del.slice(i, i + 200); ops.push({ t, op: 'delete', keys: part.map(x => x[1].key) }); meta.push(part); }
     });
     const kv = {}; cfgKeys.forEach(k => { kv[k] = Cloud.cfgQ[k]; });
-    if (cfgKeys.length) { ops.push({ t: 'Config', op: 'set', kv }); meta.push(null); }
+    const cbase = {}; cfgKeys.forEach(k => { cbase[k] = (S.cfgU || {})[k] || ''; });
+    if (cfgKeys.length) { ops.push({ t: 'Config', op: 'set', kv, base: cbase }); meta.push(null); }
     for (let i = 0; i < ops.length; i += 6) {
       const j = await api('write', { ops: ops.slice(i, i + 6) });
       Cloud.rev = j.rev || Cloud.rev;
+      const conf = new Set((j.conflicts || []).map(c => c.t + '|' + c.key)); conflicts += conf.size;
       for (let q = i; q < Math.min(i + 6, ops.length); q++) { // tira da fila só o que foi enviado e não mudou desde então
-        if (!meta[q]) { cfgKeys.forEach(k => { if (Cloud.cfgQ[k] === kv[k]) delete Cloud.cfgQ[k]; }); continue; }
-        meta[q].forEach(([k, e]) => { if (Cloud.queue[k] === e) delete Cloud.queue[k]; });
+        if (!meta[q]) {
+          cfgKeys.forEach(k => { if (Cloud.cfgQ[k] === kv[k]) delete Cloud.cfgQ[k]; if (conf.has('Config|' + k)) userConf++; else if (j.now) (S.cfgU = S.cfgU || {})[k] = j.now; });
+          continue;
+        }
+        meta[q].forEach(([k, e]) => {
+          if (Cloud.queue[k] === e) delete Cloud.queue[k];
+          if (conf.has(k) && !e.auto) userConf++;
+          const o = j.now && !conf.has(k) && objOf(e.t, e.key); if (o) o._u = j.now; // a próxima alteração parte desta versão
+        });
       }
       cacheSave();
     }
@@ -192,11 +233,18 @@ async function cloudFlush(force) {
     setStatus('error', e.message); Cloud.retry = Math.min(Cloud.retry + 1, 5);
     if (e.code !== 'token') { clearTimeout(Cloud.timer); Cloud.timer = setTimeout(() => cloudFlush(), Math.min(60000, 5000 * Math.pow(2, Cloud.retry))); }
   } finally { Cloud.busy = false; }
+  if (conflicts) { // outro navegador mudou o mesmo item antes: a planilha vence e esta tela é recarregada
+    if (userConf) S.syncMsg = userConf + ' alteração(ões) não foram gravadas porque o mesmo item tinha sido mudado em outra tela pouco antes. Os dados foram recarregados da planilha: confira e refaça se precisar.';
+    Cloud.conflicts += conflicts;
+    if (!pendingCount() && await cloudLoad()) render(true); else if (typeof render === 'function') render(true);
+  }
+}
+async function checkRemote() {
+  if (!hasConn() || !Cloud.loaded || Cloud.busy || Cloud.loading || pendingCount()) return;
+  try { const j = await api('rev'); if (j.rev !== Cloud.rev && !pendingCount() && !Cloud.busy) { if (await cloudLoad()) render(true); } } catch (e) { /* tenta no próximo ciclo */ }
 }
 function startPolling() {
   clearInterval(Cloud.poller);
-  Cloud.poller = setInterval(async () => {
-    if (!hasConn() || !Cloud.loaded || Cloud.busy || Cloud.loading || pendingCount() || document.hidden) return;
-    try { const j = await api('rev'); if (j.rev !== Cloud.rev && !pendingCount()) { if (await cloudLoad()) render(true); } } catch (e) { /* tenta no próximo ciclo */ }
-  }, 45000);
+  // sincronia automática: confere a versão da planilha a cada 15 s (e ao voltar para a aba) e relê se mudou
+  Cloud.poller = setInterval(() => { if (!document.hidden) checkRemote(); }, 15000);
 }

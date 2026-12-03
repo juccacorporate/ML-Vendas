@@ -75,4 +75,39 @@ ok('evolução de colunas: cabeçalho antigo ganha colunas novas sem perder dado
   const s = e.sheets.Movimentos._st; s.rows[0] = ['id', 'pid', 'date', 'type', 'qty', 'cost', 'note']; // sem updatedAt
   const t = e.get({ action: 'read', token: T }).tables.Movimentos; assert.strictEqual(t[0].qty, 800); assert.ok('updatedAt' in t[0]);
 });
+// trava de conflito (versão 2)
+{ const c = createEnv(T);
+  const prod = (extra) => Object.assign({ id: 'px', key: 'kit', name: 'Kit', cost: 6, stock: 100, min: 5, every: 0, listings: 'MLB9' }, extra);
+  const readP = () => c.get({ action: 'read', token: T }).tables.Produtos.find(p => p.id === 'px');
+  ok('trava: produto novo entra com _base vazio e devolve o carimbo de gravação', () => {
+    const w = c.post({ token: T, ops: [{ t: 'Produtos', op: 'upsert', rows: [prod({ _base: '' })] }] });
+    assert.ok(w.ok && w.now && w.conflicts.length === 0, JSON.stringify(w)); assert.strictEqual(readP().updatedAt, w.now); assert.strictEqual(w.applied, 1);
+  });
+  ok('trava: painel antigo (sem _base) nunca sobrescreve produto existente', () => {
+    const w = c.post({ token: T, ops: [{ t: 'Produtos', op: 'upsert', rows: [prod({ cost: 0, stock: 0 })] }] });
+    assert.ok(w.ok); assert.deepStrictEqual(w.conflicts, [{ t: 'Produtos', key: 'px' }]); assert.strictEqual(w.applied, 0);
+    assert.strictEqual(readP().cost, 6); assert.strictEqual(readP().stock, 100);
+  });
+  ok('trava: com o _base certo grava; com _base velho é recusado', () => {
+    const b1 = readP().updatedAt;
+    const w1 = c.post({ token: T, ops: [{ t: 'Produtos', op: 'upsert', rows: [prod({ cost: 7, _base: b1 })] }] });
+    assert.strictEqual(w1.conflicts.length, 0); assert.strictEqual(readP().cost, 7);
+    const w2 = c.post({ token: T, ops: [{ t: 'Produtos', op: 'upsert', rows: [prod({ cost: 0, _base: b1 })] }] }); // outro navegador com a leitura antiga
+    assert.strictEqual(w2.conflicts.length, 1); assert.strictEqual(readP().cost, 7);
+  });
+  ok('trava: produto apagado em outro navegador não é recriado por cópia antiga', () => {
+    const b = readP().updatedAt; c.post({ token: T, ops: [{ t: 'Produtos', op: 'delete', keys: ['px'] }] });
+    const w = c.post({ token: T, ops: [{ t: 'Produtos', op: 'upsert', rows: [prod({ _base: b })] }] });
+    assert.strictEqual(w.conflicts.length, 1); assert.ok(!readP());
+  });
+  ok('trava: config por chave com base', () => {
+    const w0 = c.post({ token: T, ops: [{ t: 'Config', op: 'set', kv: { tax: 4 }, base: { tax: '' } }] }); assert.strictEqual(w0.conflicts.length, 0);
+    const w1 = c.post({ token: T, ops: [{ t: 'Config', op: 'set', kv: { tax: 9 }, base: { tax: 'velho' } }] }); assert.strictEqual(w1.conflicts.length, 1);
+    assert.strictEqual(c.get({ action: 'read', token: T }).tables.Config.find(x => x.key === 'tax').value, '4');
+  });
+  ok('chave repetida na mesma chamada não duplica a linha', () => {
+    c.post({ token: T, ops: [{ t: 'Vendas', op: 'upsert', rows: [venda('2000000000000001'), venda('2000000000000001', { units: 3 })] }] });
+    const v = c.get({ action: 'read', token: T }).tables.Vendas.filter(x => x.id === '2000000000000001'); assert.strictEqual(v.length, 1); assert.strictEqual(v[0].units, 3);
+  });
+}
 console.log(`\n${n} testes do Apps Script passaram`);
