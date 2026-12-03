@@ -57,6 +57,7 @@ function unpackQueue(q) {
 }
 function cacheSave() {
   clearTimeout(cacheSave.t); cacheSave.t = null;
+  if (cacheSave.off) return false;
   const ui = {}; PERSIST_UI.forEach(k => { ui[k] = S.ui[k]; });
   return lsSet(CACHE_KEY, { v: 2, lines: S.lines, products: S.products, moves: S.moves, ok: S.ok, recv: S.recv, auto: S.auto, cfg: S.cfg, importedAt: S.importedAt, source: S.source, ui,
     rev: Cloud.rev, loaded: Cloud.loaded, queue: packQueue(Cloud.queue), cfgQ: Cloud.cfgQ });

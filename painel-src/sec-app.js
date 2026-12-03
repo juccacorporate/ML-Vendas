@@ -6,6 +6,15 @@ const ROUTES = {
 const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
 const HREV = { visao: 'visao-geral' };
 function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
+// navegador sem conexão: em vez de mostrar números antigos como se fossem os atuais, pede a conexão primeiro
+function offGate() {
+  return `<section class="card" style="max-width:720px;margin:24px auto"><header><h3>${ico('warn')}Este navegador ainda não está conectado à planilha</h3></header><div class="body stack">
+    <p style="margin:0">Cada navegador (e cada <b>perfil</b> do Chrome) guarda a própria conexão. Este aqui não tem, então só tem uma <b>cópia antiga</b> dos dados, sem os custos e baixas da planilha.</p>
+    <ol style="margin:0;padding-left:20px;line-height:1.7"><li>Em um navegador que mostra <b>“Salvo na planilha”</b>, abra <b>Planilha (banco de dados)</b> e clique em <b>Copiar link de acesso</b>.</li><li>Cole o link aqui embaixo e clique em <b>Conectar</b>.</li></ol>
+    <div style="display:flex;gap:8px"><input type="text" id="plink" style="flex:1" placeholder="Cole aqui o link de acesso (…/painel/#acesso=…)" autocomplete="off"><button class="btn pri" data-act="pastelink">Conectar</button></div>
+    <p class="hint" style="margin:0">Ou conecte com token e URL em <a class="link" href="#planilha">Planilha (banco de dados)</a>. · <a class="link" href="javascript:void 0" data-act="offview">Ver a cópia antiga mesmo assim</a></p>
+  </div></section>`;
+}
 function statusHtml() {
   const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
   const n = hasConn() ? pendingCount() : 0;
@@ -44,7 +53,8 @@ function render(keepScroll) {
   renderSide(); renderTop();
   const offWarn = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Este navegador não está conectado à planilha.</b> Os números abaixo são uma cópia antiga guardada só neste navegador e podem estar errados (sem custos, sem estoque, sem baixas). <a class="link" href="#planilha">Conectar agora</a> ou abra o <b>link de acesso</b> gerado em um navegador já conectado (Planilha → Usar em outro navegador).</div></div>` : '';
   const newVer = S.newBuild ? `<div class="alert" style="margin-bottom:14px">${ico('bolt')}<div><b>Há uma versão nova do painel.</b> <button class="btn sm pri" data-act="reload">Atualizar agora</button></div></div>` : '';
-  $('#page').innerHTML = newVer + offWarn + ROUTES[S.ui.route][2]();
+  const gate = !DEMO && !hasConn() && S.lines.length && S.ui.route !== 'planilha' && !S.ui.offView;
+  $('#page').innerHTML = newVer + (gate ? offGate() : offWarn + ROUTES[S.ui.route][2]());
   $('#modal').innerHTML = modalHtml();
   if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
   document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
@@ -244,6 +254,12 @@ async function act(a, t) {
       await cloudFlush(true); render(true); return;
     }
     case 'copylink': copyText(accessLink(), $('#alink')); return;
+    case 'pastelink': {
+      const v = ($('#plink') || {}).value || '';
+      if (!useAccessLink(v)) { alert_('Esse não parece um link de acesso. Copie de novo em um navegador já conectado: Planilha → "Copiar link de acesso".'); return; }
+      location.hash = '#visao-geral'; location.reload(); return;
+    }
+    case 'offview': S.ui.offView = true; break;
     case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
@@ -317,7 +333,7 @@ document.addEventListener('input', e => {
     manualPreview();
   }
 });
-addEventListener('hashchange', () => render());
+addEventListener('hashchange', () => { if (/^#acesso=/.test(location.hash)) { takeAccessLink(); location.reload(); return; } render(); });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cacheSave(); if (pendingCount()) cloudFlush(); } });
 addEventListener('pagehide', () => cacheSave());
@@ -328,16 +344,22 @@ try { const th = localStorage.getItem('pml.theme'); if (th) document.documentEle
 /* ====================== partida ====================== */
 function accessLink() { return location.origin + location.pathname + '#acesso=' + btoa(unescape(encodeURIComponent(JSON.stringify({ u: Cloud.conn.url, t: Cloud.conn.token })))); }
 // abre o painel já conectado: o link (gerado em um navegador conectado) traz URL e token no fragmento (#), que não vai para o servidor
-function takeAccessLink() {
-  const m = location.hash.match(/^#acesso=([A-Za-z0-9+/=]+)/); if (!m) return false;
-  history.replaceState(null, '', location.pathname + '#visao-geral');
+function useAccessLink(text) {
+  const m = String(text || '').match(/#acesso=([A-Za-z0-9+/=]+)/); if (!m) return false;
   try {
     const o = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
     if (!o || !o.t) return false;
     Cloud.conn = { url: String(o.u || ''), token: String(o.t) }; lsSet('pml.conn', Cloud.conn);
     try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignora */ } // a cópia local antiga é descartada: a planilha é a fonte da verdade
+    cacheSave.off = true; // e não volta a ser gravada ao recarregar a página (pagehide)
     return true;
   } catch (e) { return false; }
+}
+function takeAccessLink() {
+  if (!/^#acesso=/.test(location.hash)) return false;
+  const ok = useAccessLink(location.hash);
+  history.replaceState(null, '', location.pathname + '#visao-geral');
+  return ok;
 }
 async function checkBuild() {
   if (DEMO || S.newBuild) return;
