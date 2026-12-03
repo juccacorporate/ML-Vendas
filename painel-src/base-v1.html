@@ -470,7 +470,8 @@ const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no C
   :x.bucket==='real'?`<span class="chip good" title="${x.manual?'Confirmado por você (OK) ou pela planilha de recebimentos':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.manual?'Concluída · confirmada':'Concluída · 30 dias'}</span>`
   :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
 function memo(x){
-  const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,`= A receber do ML (Total)  ${brl(x.tot)}`];
+  const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,...(x.bonus?[`(+) Bônus de frete Flex pago pelo ML  ${brl(x.bonus)}`]:[]),`= A receber do ML (Total)  ${brl(x.tot)}`];
+  if(x.flexPay)L.push(`(−) Frete Flex a pagar (bônus do ML repassado)  ${brl(-x.flexPay)}`,`= Fica para você  ${brl(x.liq)}`);
   if(x.refunded)L.push(`Cancelada/devolvida: perda estimada ${brl(x.loss)}`);
   else L.push(`(−) CMV (${x.units} × ${brl(x.cost)})  ${brl(-x.cmv)}`,`(−) Imposto ${nf2.format(S.tax)}%  ${brl(-x.tax)}`,`= Lucro  ${brl(x.profit)}`);
   return L.join('\n');
@@ -483,9 +484,10 @@ function salesTable(arr,o={}){
     <td class="num" style="white-space:nowrap">${dbr(x.day)} <span class="hint">${esc(x.ts||'')}</span></td>
     <td><span class="mono">${x.id}</span></td>
     ${o.noProd?'':`<td><div class="trunc" title="${esc(x.title)}">${esc(x.pname)}</div></td>`}
+    <td>${modeChip(x)}</td>
     <td class="r">${x.units}</td>
     <td class="r">${brl(x.rev)}</td><td class="r neg">${x.fee?brl(-x.fee):'—'}</td>
-    <td class="r ${x.shf-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}">${x.shf||x.shr?brl(-(x.shf-x.shr)):'—'}</td>
+    <td class="r ${x.shp-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}${x.flexPay?` · Flex: bônus do ML ${brl(x.bonus)} recebido e ${brl(x.flexPay)} a pagar a quem entrega (não é lucro)`:''}">${x.shp||x.shr?brl(-(x.shp-x.shr)):'—'}</td>
     <td class="r ${x.outros<0?'neg':''}">${Math.abs(x.outros)>.004?brl(x.outros):'—'}</td>
     <td class="r">${x.refunded?'—':brl(x.cmv)}${x.noCost&&!x.refunded?' <span class="chip warn" title="Produto sem custo cadastrado">sem custo</span>':''}</td>
     <td class="r">${x.refunded?'—':brl(x.tax)}</td>
@@ -495,9 +497,9 @@ function salesTable(arr,o={}){
     <td title="${x.refunded?'Cancelada':x.aged&&!x.manual?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded||x.ign?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.manual?'disabled':''}>`}</td>
   </tr>`).join('');
   const more=arr.length>shown.length?`<div class="body" style="text-align:center"><button class="btn" data-act="more" data-k="${key}">Mostrar todas as ${int(arr.length)} vendas</button></div>`:'';
-  return `<div class="tw"><table><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r">Imposto ${nf2.format(S.tax)}%</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
+  return `<div class="tw"><table><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th>Envio</th><th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r">Imposto ${nf2.format(S.tax)}%</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
   <tbody>${rows}</tbody>
-  <tfoot><tr><td colspan="${o.noProd?2:3}">${int(arr.length)} linhas</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
+  <tfoot><tr><td colspan="${o.noProd?3:4}">${int(arr.length)} linhas</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
 }
 function delta(cur,prev){
   if(!prev||!isFinite(prev)||prev===0)return '';
@@ -512,9 +514,9 @@ function vVisao(){
   const r=range(),cur=E.filter(x=>inR(x,r)),A=agg(cur),P=agg(E.filter(x=>inR(x,prevRange(r)))),showD=S.ui.period!=='tudo';
   // próximos 30 dias (todas as vendas pendentes, independente do período)
   const pend=E.filter(x=>x.bucket==='prev'),A0=E.anchor,rd={};
-  pend.forEach(x=>{const d=x.rel<A0?A0:x.rel;(rd[d]=rd[d]||{day:d,cash:0,profit:0,n:0});rd[d].cash+=x.tot;rd[d].profit+=x.profit;rd[d].n++});
+  pend.forEach(x=>{const d=x.rel<A0?A0:x.rel;(rd[d]=rd[d]||{day:d,cash:0,profit:0,n:0});rd[d].cash+=x.liq;rd[d].profit+=x.profit;rd[d].n++});
   const days=[];for(let i=0;i<30;i++){const d=dadd(A0,i);days.push(rd[d]||{day:d,cash:0,profit:0,n:0})}
-  const in30=sum(pend,x=>x.tot),pf30=sum(pend,x=>x.profit);
+  const in30=sum(pend,x=>x.liq),pf30=sum(pend,x=>x.profit);
   // série diária do período
   const ser={},days0=ddiff(r[1],r[0])+1,weekly=days0>75;
   cur.forEach(x=>{const k=weekly?dadd(x.day,-((dparse(x.day).getDay()+6)%7)):x.day;const s=ser[k]=ser[k]||{k,a:0,b:0,c:0,n:0,rev:0};
@@ -584,7 +586,8 @@ function vProdutos(){
     <div class="seg" title="Base da margem"><button data-act="ui" data-k="margin" data-v="custo" class="${mrg==='custo'?'on':''}">Margem s/ custo</button><button data-act="ui" data-k="margin" data-v="venda" class="${mrg==='venda'?'on':''}">Margem s/ venda</button></div></header>
     <div class="tw"><table><thead><tr><th>Produto</th><th class="r">Vendas</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">CMV</th><th class="r">Imposto</th><th class="r">Realizado</th><th class="r">Previsto</th><th class="r">Perdas</th><th class="r">Lucro líq.</th><th class="r">Margem</th><th class="r">% do lucro</th></tr></thead><tbody>
     ${rows.map(x=>`<tr class="pick ${sel===x.id?'on':''}" data-act="pick" data-id="${x.id}"><td><b>${esc(x.p?x.p.name:'Sem produto')}</b>${x.p&&x.p.cost<=0?' <span class="chip warn">sem custo</span>':''}<div class="hint">${x.p?x.p.listings.length+' anúncio(s)':''}</div></td><td class="r">${x.a.n}</td><td class="r">${int(x.a.units)}</td><td class="r">${brl(x.a.rev)}</td><td class="r neg">${brl(-x.a.fee)}</td><td class="r neg">${brl(-x.a.ship)}</td><td class="r">${brl(x.a.cmv)}</td><td class="r">${brl(x.a.tax)}</td><td class="r">${brl(x.a.real)}</td><td class="r">${brl(x.a.prev)}</td><td class="r neg">${x.a.loss?brl(-x.a.loss):'—'}</td><td class="r ${x.a.net<0?'neg':'pos'}"><b>${brl(x.a.net)}</b></td><td class="r">${pc(mrg==='custo'?x.a.mc:x.a.mv)}</td><td class="r">${pc(x.a.net/tot)}</td></tr>`).join('')}
-    </tbody></table></div></section></div>`;
+    </tbody></table></div></section></div>
+    <section class="card"><header><h3>${ico('box')}Lucro por forma de envio</h3><span class="hint">${periodLabel()} · Full, Flex, Agência (Correios/pontos de envio), Coleta</span></header>${modeTable(cur)||'<div class="empty">Sem vendas no período.</div>'}</section>`;
   if(!rows.length)return o+'<div class="empty">Sem vendas no período.</div>';
   if(!sel){return o+`<div class="alert ok">${ico('search')}<div>Clique em um produto para abrir o <b>Raio-X</b>: venda por venda, com todas as contas.</div></div>`}
   const x=rows.find(z=>z.id===sel),p=x.p,a=x.a;
@@ -601,6 +604,7 @@ function vProdutos(){
     <div class="legend"><span><i style="background:var(--accent)"></i>Realizado</span><span><i style="background:var(--accent-soft);outline:1px dashed var(--accent)"></i>Previsto</span><span><i style="background:var(--bad)"></i>Prejuízos</span></div>
     <div class="chart" data-chart="prod"></div>
     ${lr.length>1?`<div class="tw"><table><thead><tr><th>Anúncio</th><th>Título</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Lucro líq.</th></tr></thead><tbody>${lr.map(l=>`<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.a.units)}</td><td class="r">${brl(l.a.rev)}</td><td class="r">${brl(l.a.net)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    <div><h4 style="margin:6px 0 8px;font-size:13px">Por forma de envio</h4>${modeTable(x.arr)}</div>
     <div><h4 style="margin:6px 0 8px;font-size:13px">Venda por venda <span class="hint">(passe o mouse no lucro para ver a memória de cálculo)</span></h4>${salesTable(x.arr,{noProd:true,key:'prod-'+sel,limit:100})}</div></div></section>`;
   return o;
 }
@@ -608,7 +612,7 @@ function vProdutos(){
 function filteredSales(){
   const u=S.ui,r=range(),q=norm(u.q);
   return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='perda'&&(x.refunded||x.risk)))
-    &&(!u.vprod||x.pid===u.vprod)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st).includes(q)));
+    &&(!u.vprod||x.pid===u.vprod)&&(!u.venv||x.modo===u.venv)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st).includes(q)));
 }
 function vVendas(){
   const arr=filteredSales(),A=agg(arr),g={};
@@ -617,7 +621,7 @@ function vVendas(){
   if(S.ui.openInit!==true&&!Object.keys(openAll).length&&dk.length){dk.slice(0,2).forEach(k=>openAll[k]=1)}
   return `<div class="card"><div class="body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
     <div class="pills">${[['todos','Todas'],['real','Realizadas'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
-    <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div></div>
+    <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><select data-bind="venv"><option value="">Todas as formas de envio</option>${MODES.map(k=>`<option ${S.ui.venv===k?'selected':''}>${k}</option>`).join('')}</select></div></div>
   <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg" title="Cancelamentos/devoluções + vendas com lucro negativo">${brl(-A.prej)}</b></div></div>
   <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),op=!!openAll[k],pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
       ${op?`<div>${pend?`<div class="body" style="padding:8px 14px"><button class="btn sm" data-act="okday" data-k="${k}">Marcar ${pend} venda(s) do dia como recebidas</button></div>`:''}${salesTable(v,{key:'dia-'+k,limit:200})}</div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;

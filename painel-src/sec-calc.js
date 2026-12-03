@@ -84,6 +84,17 @@ function autoSettle() {
 }
 
 /* ====================== cálculo (regras herdadas do painel atual) ====================== */
+// forma de envio (coluna "Forma de entrega" do relatório do ML)
+const MODES = ['Full', 'Flex', 'Agência', 'Coleta', 'Manual', 'Outro'];
+function modeOf(l) {
+  if (l.manual) return 'Manual';
+  const e = norm(l.env);
+  if (/full/.test(e)) return 'Full';
+  if (/flex/.test(e)) return 'Flex';
+  if (/correio|ponto|agencia|postagem/.test(e)) return 'Agência';
+  if (/coleta/.test(e)) return 'Coleta';
+  return 'Outro';
+}
 const REFUND_RE = /cancelad|devolvid|devolucao (a caminho|finalizada|revisada)|reembols|nao entregue|pacote cancelado/;
 let E = [], PBY = {}, LBY = {};
 function compute() {
@@ -103,17 +114,23 @@ function compute() {
     const ign = !p;
     const cmv = refunded || ign ? 0 : r2(cost * l.units);
     const taxv = refunded || ign ? 0 : r2(l.rev * tax / 100);
-    const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf));
+    // Flex: o "Descontos e bônus" é a ajuda de frete do ML, repassada a quem entrega -> é valor a pagar, não lucro
+    const modo = modeOf(l);
+    const bonus = !refunded && modo === 'Flex' && l.disc > 0 ? l.disc : 0;
+    const flexPay = bonus ? (S.cfg.flexCost > 0 ? S.cfg.flexCost : bonus) : 0;
+    const shp = r2(l.shf + flexPay - bonus);
+    const liq = r2(l.tot - flexPay);
+    const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf) - bonus);
     let loss = 0;
     // estorno: o frete retido e o Total negativo do ML costumam ser o mesmo dinheiro -> conta o maior, não a soma
     if (refunded && !ign) loss = r2(Math.max(S.cfg.lossShip ? l.shf : 0, l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0));
-    const profit = ign ? 0 : refunded ? -loss : r2(l.tot - cmv - taxv);
+    const profit = ign ? 0 : refunded ? -loss : r2(liq - cmv - taxv);
     const rel = dadd(l.day, 30);
     const manual = !!S.ok[l.id] || !!S.recv[l.id];
     const aged = ddiff(anchor, l.day) >= 30;
     const bucket = ign ? 'ign' : refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
     const left = Math.max(0, ddiff(rel, anchor));
-    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket, ign,
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket, ign, modo, bonus, flexPay, shp, liq,
       noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
@@ -134,10 +151,10 @@ function prevRange(r) { const n = ddiff(r[1], r[0]) + 1; return [dadd(r[0], -n),
 function agg(arr) {
   const ign = arr.filter(x => x.ign); arr = arr.filter(x => !x.ign);
   const ok = arr.filter(x => !x.refunded), neg = ok.filter(x => x.profit < 0), real = arr.filter(x => x.bucket === 'real');
-  const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shf - x.shr), outros: sum(ok, x => x.outros),
-    cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.tot),
+  const a = { n: ok.length, units: sum(ok, x => x.units), rev: sum(ok, x => x.rev), fee: sum(ok, x => x.fee), ship: sum(ok, x => x.shp - x.shr), outros: sum(ok, x => x.outros),
+    cmv: sum(ok, x => x.cmv), tax: sum(ok, x => x.tax), total: sum(ok, x => x.liq), flexPay: sum(ok, x => x.flexPay),
     real: sum(arr.filter(x => x.bucket === 'real'), x => x.profit), prev: sum(arr.filter(x => x.bucket === 'prev'), x => x.profit),
-    cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.tot), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.tot),
+    cashReal: sum(arr.filter(x => x.bucket === 'real'), x => x.liq), cashPrev: sum(arr.filter(x => x.bucket === 'prev'), x => x.liq),
     loss: sum(arr, x => x.loss), lossN: arr.filter(x => x.refunded).length, negN: neg.length, negV: -sum(neg, x => x.profit), ignN: ign.length, revReal: sum(real, x => x.rev), riskN: arr.filter(x => x.risk).length, riskV: sum(arr.filter(x => x.risk), x => x.rev) };
   a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
   a.prej = a.loss + a.negV; a.mReal = a.revReal > 0 ? a.real / a.revReal : null;
@@ -145,6 +162,16 @@ function agg(arr) {
   return a;
 }
 const marg = x => (S.ui.margin === 'custo' ? x.mc : x.mv);
+const modeChip = x => `<span class="chip${x.modo === 'Flex' ? ' acc' : ''}" title="${esc(x.env || 'Venda registrada à mão')}${x.flexPay ? ' · bônus de frete ' + brl(x.bonus) + ' repassado a quem entrega' : ''}">${x.modo}</span>`;
+// lucro por forma de envio (Full, Flex, Agência...)
+function modeTable(arr) {
+  const g = {}; arr.filter(x => !x.ign).forEach(x => { (g[x.modo] = g[x.modo] || []).push(x); });
+  const rows = MODES.filter(k => g[k]).map(k => ({ k, a: agg(g[k]) })), tn = sum(rows, r => r.a.n) || 1;
+  if (!rows.length) return '';
+  return `<div class="tw"><table><thead><tr><th>Forma de envio</th><th class="r">Vendas</th><th class="r">% das vendas</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Frete Flex a pagar</th><th class="r">Lucro líq.</th><th class="r">Lucro/un.</th><th class="r">Margem s/ custo</th><th class="r">Margem s/ venda</th></tr></thead><tbody>
+    ${rows.map(({ k, a }) => `<tr><td><b>${k}</b></td><td class="r">${int(a.n)}</td><td class="r">${pc(a.n / tn)}</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r neg">${brl(-a.fee)}</td><td class="r ${a.ship > 0 ? 'neg' : ''}">${brl(-a.ship)}</td><td class="r">${a.flexPay ? brl(-a.flexPay) : '—'}</td><td class="r ${a.net < 0 ? 'neg' : 'pos'}"><b>${brl(a.net)}</b></td><td class="r">${brl(safeDiv(a.net, a.units))}</td><td class="r">${pc(a.mc)}</td><td class="r">${pc(a.mv)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
 
 /* ====================== estoque: saldo = base + movimentos − vendas ====================== */
 const MOVE_TYPES = { compra: 'Compra (entrada)', ajuste: 'Ajuste de inventário', perda: 'Perda / avaria', devolucao: 'Devolução ao estoque' };
@@ -225,9 +252,9 @@ const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
 function caixa() {
   const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra'), m => m.qty * m.cost);
   const real = E.filter(x => x.bucket === 'real'), prev = E.filter(x => x.bucket === 'prev');
-  const entradas = sum(real, x => x.tot - x.tax), perdas = sum(E, x => x.loss);
+  const entradas = sum(real, x => x.liq - x.tax), perdas = sum(E, x => x.loss);
   const cash = S.cfg.capital - invest + entradas - perdas;
   const stockCost = sum(S.products, p => stockOf(p).value);
-  const receber = sum(prev, x => x.tot - x.tax);
+  const receber = sum(prev, x => x.liq - x.tax);
   return { invest, entradas, perdas, cash, stockCost, receber, equity: cash + stockCost + receber };
 }
