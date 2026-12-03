@@ -2,7 +2,7 @@
 //   node painel-src/build.cjs                      -> public/painel/index.html (versão publicada: SEM dados, só conecta à planilha)
 //   node painel-src/build.cjs --demo <vendas.xlsx> -> painel-src/demo.html (dados de exemplo embutidos; NUNCA publicar em repositório público)
 const fs = require('fs'), path = require('path');
-const dir = __dirname, rd = f => fs.readFileSync(path.join(dir, f), 'utf8');
+const dir = __dirname, rd = f => fs.readFileSync(path.join(dir, f), 'utf8').split(String.fromCharCode(13)).join('');
 const demoIdx = process.argv.indexOf('--demo');
 let html = rd('base-v1.html');
 const cut = (src, from, to) => { const a = src.indexOf(from), b = to ? src.indexOf(to, a) : src.length; if (a < 0 || b < 0) throw new Error('marcador não encontrado: ' + from + ' / ' + to); return [src.slice(0, a), src.slice(b)]; };
@@ -58,7 +58,7 @@ if (demoIdx > 0) {
 }
 html = rep(html, 'const RAW = /*__RAW__*/null;', 'const RAW = ' + raw.replace(/\$/g, '$$$$') + ';');
 html = rep(html, 'const SEED = /*__SEED__*/null;', 'const SEED = ' + seed.replace(/\$/g, '$$$$') + ';');
-const gs = fs.readFileSync(path.join(dir, '..', 'painel-backend', 'Code.gs'), 'utf8');
+const gs = fs.readFileSync(path.join(dir, '..', 'painel-backend', 'Code.gs'), 'utf8').split(String.fromCharCode(13)).join('');
 html = html.replace('const SEED = ', () => 'const APPS_SCRIPT = ' + JSON.stringify(gs).replace(/<\/script/gi, '<\\/script') + ';\nconst SEED = ');
 html = html.replace(/<title>[^<]*<\/title>/, '<title>Painel ML</title>');
 if (demoIdx <= 0) html = html.replace('<title>Painel ML</title>', '<title>Painel ML</title>\n<meta name="robots" content="noindex,nofollow">');
