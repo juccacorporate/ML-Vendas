@@ -8,7 +8,7 @@ const HREV = { visao: 'visao-geral' };
 function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
 function statusHtml() {
   const t = Cloud.lastOk ? Cloud.lastOk.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-  const n = pendingCount();
+  const n = hasConn() ? pendingCount() : 0;
   const m = { demo: ['Demonstração', ''], off: ['Sem planilha conectada', 'warn'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando ' + n + ' alteração(ões)…', 'warn'], ok: ['Salvo na planilha' + (t ? ' · ' + t : ''), 'good'], error: ['Erro ao sincronizar' + (n ? ' · ' + n + ' pendente(s)' : ''), 'bad'] }[Cloud.status] || ['', ''];
   return `<a class="chip ${m[1]}" href="#planilha" title="${esc(Cloud.err || 'Estado da conexão com a planilha')}">${m[0]}</a>`;
 }
@@ -237,8 +237,11 @@ async function act(a, t) {
     case 'ctest': render(true); await runTest(false); return;
     case 'csync': if (hasConn()) { setStatus('syncing'); if (Cloud.loaded) await cloudFlush(true); if (await cloudLoad({ force: false })) alert_('Sincronizado.'); } render(true); return;
     case 'cupload': {
+      // nunca envia sem ter lido a planilha antes: senão uma cópia antiga deste navegador sobrescreveria a planilha
+      if (!hasConn()) { alert_('Conecte a planilha primeiro (token e URL).'); return; }
+      if (!Cloud.loaded) { const r = await cloudLoadFirst(); if (!Cloud.loaded) { alert_(r); return; } }
       qUpMany('Vendas', S.lines.map(l => [l.id, lineToRow(l)])); S.products.forEach(pushProduct); S.moves.forEach(pushMove); Object.keys(S.ok).forEach(i => pushConfirm(i, 'ok', true)); Object.keys(S.recv).forEach(i => pushConfirm(i, 'recv', true)); Object.keys(S.auto).forEach(i => { if (!S.ok[i] && !S.recv[i]) pushConfirm(i, 'auto', true); }); pushCfg();
-      Cloud.loaded = true; await cloudFlush(true); render(true); return;
+      await cloudFlush(true); render(true); return;
     }
     case 'copylink': copyText(accessLink(), $('#alink')); return;
     case 'reload': location.reload(); return;

@@ -129,6 +129,9 @@ async function cloudLoad(opts = {}) {
     S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));
     Cloud.unsynced = extra.lines.length + extra.products.length + extra.moves.length + extra.conf.length;
     Cloud.rev = j.rev || 0; Cloud.loaded = true; Cloud.lastOk = new Date(); Cloud.retry = 0;
+    // primeira leitura: a fila acumulada antes de ler a planilha (cópia local antiga) é descartada; a planilha vence.
+    // O que só existia neste navegador já está em "extra" e é reenviado abaixo.
+    if (firstRead) { Cloud.queue = {}; Cloud.cfgQ = {}; }
     if (firstRead) { extra.lines.forEach(pushLine); extra.products.forEach(pushProduct); extra.moves.forEach(pushMove); extra.conf.forEach(([i, k]) => pushConfirm(i, k, true)); if (!(t.Config || []).length) pushCfg(); }
     setStatus(pendingCount() ? 'pending' : 'ok'); cacheSave();
     return true;

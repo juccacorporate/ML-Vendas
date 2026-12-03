@@ -249,7 +249,7 @@ function randomToken() { const a = new Uint8Array(18); crypto.getRandomValues(a)
 function scriptWithToken() { return APPS_SCRIPT.replace("var TOKEN = '__TOKEN__';", "var TOKEN = '" + (S.ui.tok || Cloud.conn.token || '__TOKEN__') + "';"); }
 function vPlanilha() {
   if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
-  const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = pendingCount();
+  const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = hasConn() ? pendingCount() : 0;
   const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
   return `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
     ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
