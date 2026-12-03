@@ -147,6 +147,7 @@ async function act(a, t) {
   switch (a) {
     case 'ui': u[t.dataset.k] = t.dataset.v; if (t.dataset.k === 'period' && t.dataset.v === 'custom' && !u.from) { u.from = dadd(E.anchor, -29); u.to = E.anchor; } break;
     case 'ok': { const on = !S.ok[id]; if (on) S.ok[id] = 1; else delete S.ok[id]; pushConfirm(id, 'ok', on); break; }
+    case 'fullscreen': { const el = $('.rz'); if (document.fullscreenElement) document.exitFullscreen(); else if (el && el.requestFullscreen) el.requestFullscreen(); return; }
     case 'okday': E.filter(x => x.day === t.dataset.k && x.bucket === 'prev').forEach(x => { S.ok[x.id] = 1; pushConfirm(x.id, 'ok', true); }); break;
     case 'more': u.more[t.dataset.k] = 1; break;
     case 'day': u.open[t.dataset.k] = u.open[t.dataset.k] ? 0 : 1; break;
