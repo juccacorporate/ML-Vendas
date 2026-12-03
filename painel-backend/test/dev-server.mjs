@@ -9,12 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { painelRequest } from '../../api/_lib/painelProxy.js';
 const require = createRequire(import.meta.url);
 const { createEnv } = require('./mock-sheets.cjs');
+const { fakeMl } = require('./fake-ml.cjs'); // API do Mercado Livre simulada (chave secreta: segredo-de-teste-1234567890, código: TG-code-ok)
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.argv[2] || 3940), testXlsx = process.argv[3];
 const TOKEN = 'tok-e2e';
 // PAINEL_DEV_SENHA=... liga a entrada por senha (senha no script, URL "na Vercel")
 const DEV_PW = process.env.PAINEL_DEV_SENHA;
-const sheet = createEnv(TOKEN, DEV_PW ? 'dev:' + crypto.createHash('sha256').update('dev' + DEV_PW.replace(/\s+/g, '')).digest('hex') : null);
+const sheet = createEnv(TOKEN, DEV_PW ? 'dev:' + crypto.createHash('sha256').update('dev' + DEV_PW.replace(/\s+/g, '')).digest('hex') : null, { ml: fakeMl().handler });
 const ENV = DEV_PW ? { PAINEL_WEBAPP_URL: 'https://script.google.com/macros/s/AKfycbxMOCK123/exec' } : {};
 const log = [];
 globalThis.fetch = async (url, init = {}) => {

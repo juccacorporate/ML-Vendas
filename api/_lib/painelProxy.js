@@ -19,6 +19,8 @@ const loginFails = new Map(); // ip -> { n, t } (por instância: freio contra te
 const READ_ACTIONS = new Set(['ping', 'read', 'rev', 'selftest']);
 const MAX_BODY_CHARS = 3_800_000;
 const AUTH_CODES = new Set(['token', 'sem_token', 'sessao', 'senha']);
+// ações da integração com o Mercado Livre (custo de publicidade); só estes campos são repassados ao script
+const ML_ACTIONS = { mlStatus: [], mlSetup: ['clientId', 'secret', 'redirect'], mlAuthUrl: [], mlCode: ['code', 'state'], mlDisconnect: [], adsSync: ['full'] };
 
 function fail(status, message, code) {
   return { status, body: { ok: false, code: code || 'proxy', error: message } };
@@ -95,8 +97,16 @@ export async function painelRequest({ method, query, headers, body, env = proces
     if (typeof payload === 'string') {
       try { payload = JSON.parse(payload); } catch (e) { return fail(400, 'Corpo inválido (JSON).', 'json'); }
     }
-    if (!payload || !Array.isArray(payload.ops) || !payload.ops.length) return fail(400, 'Nenhuma operação para gravar.', 'ops');
-    const text = JSON.stringify({ action: 'write', ops: payload.ops, ...cred });
+    const mlAction = payload && typeof payload.action === 'string' && Object.prototype.hasOwnProperty.call(ML_ACTIONS, payload.action) ? payload.action : '';
+    let text;
+    if (mlAction) {
+      const fields = {};
+      ML_ACTIONS[mlAction].forEach(k => { if (payload[k] !== undefined) fields[k] = typeof payload[k] === 'boolean' ? payload[k] : String(payload[k]).slice(0, 400); });
+      text = JSON.stringify({ action: mlAction, ...fields, ...cred });
+    } else {
+      if (!payload || !Array.isArray(payload.ops) || !payload.ops.length) return fail(400, 'Nenhuma operação para gravar.', 'ops');
+      text = JSON.stringify({ action: 'write', ops: payload.ops, ...cred });
+    }
     if (text.length > MAX_BODY_CHARS) return fail(413, 'Envio grande demais. O painel divide em partes menores automaticamente; tente de novo.', 'tamanho');
     init.body = text;
     init.headers['Content-Type'] = 'text/plain;charset=utf-8'; // evita preflight do Apps Script

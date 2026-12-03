@@ -32,6 +32,21 @@ function extraCards(A) {
     <div class="card kpi"><div class="l">${ico('box')}Reposição de estoque</div><div class="v num ${urgent.length ? 'neg' : ''}">${urgent.length}</div><div class="s"><span>${urgent.length ? urgent.slice(0, 2).map(x => esc(x.p.name)).join(', ') + (urgent.length > 2 ? '…' : '') : 'nenhum produto precisa de compra agora'} · <a class="link" href="#estatistica">ver estatística</a></span></div></div>
   </div>`;
 }
+// publicidade (Product Ads): gasto, vendas que vieram dos anúncios, ACOS, TACOS e o lucro final depois do ADS
+function adsCard(A, P, AD, showD) {
+  if (!hasAds()) return '';
+  const last = S.ml && S.ml.lastSync ? new Date(S.ml.lastSync).toLocaleString('pt-BR') : '';
+  return `<section class="card"><header><h3>${ico('trend')}Publicidade (Product Ads)</h3><span class="hint">custo por anúncio e por dia, direto do Mercado Livre${last ? ' · sincronizado em ' + last : ''}</span><a class="link" href="#produtos">ver por produto</a></header><div class="body">
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div><small>Gasto com ADS</small><b class="num neg">${brl(-AD.cost)}</b>${showD && P.ads ? '<small>período anterior: ' + brl(-P.ads) + '</small>' : ''}</div>
+      <div><small>Vendas que vieram dos anúncios</small><b class="num">${brl(AD.amt)}</b><small>${int(AD.clicks)} cliques · ${int(AD.prints)} impressões</small></div>
+      <div><small title="Custo de ADS ÷ vendas atribuídas aos anúncios (diretas + indiretas), como no Mercado Livre">ACOS</small><b class="num">${pc(AD.acos)}</b><small>ROAS ${AD.roas == null ? '—' : nf2.format(AD.roas) + 'x'}</small></div>
+      <div><small title="Custo de ADS ÷ faturamento total do período (com e sem publicidade)">TACOS</small><b class="num">${pc(A.tacos)}</b><small>sobre ${brl(A.rev)} faturados</small></div>
+      <div><small>Lucro líquido antes do ADS</small><b class="num">${brl(A.net)}</b></div>
+      <div><small>Lucro líquido final (− ADS)</small><b class="num ${A.final < 0 ? 'neg' : 'pos'}">${brl(A.final)}</b>${showD ? '<small>' + delta(A.final, P.final) + ' vs período anterior</small>' : ''}</div>
+    </div>
+    <p class="hint" style="margin:0">O ADS é descontado no dia em que foi gasto, mesmo que a venda não tenha acontecido naquele dia (dia com ADS e sem venda vira prejuízo do dia). O Mercado Livre fecha os números do dia anterior por volta das 10h.</p></div></section>`;
+}
 
 /* ====================== Estoque ====================== */
 function vEstoque() {
@@ -256,6 +271,32 @@ async function portalHash(pw) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + String(pw).replace(/\s+/g, '')));
   return salt + ':' + Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
 }
+// Mercado Livre: chaves do aplicativo, autorização e sincronia do custo de publicidade (fica tudo no script da planilha)
+function mlSection() {
+  if (!Cloud.loaded) return ''; // só depois de entrar e ler a planilha
+  const m = S.ml || {}, red = mlRedirect(), old = Cloud.script < 4;
+  if (!S.ml && Cloud.loaded && !old) setTimeout(mlLoad, 0);
+  const chip = old ? '<span class="chip warn">Script desatualizado</span>' : m.connected ? '<span class="chip good">Conectado</span>' : m.configured ? '<span class="chip warn">Falta autorizar</span>' : '<span class="chip">Não configurado</span>';
+  const last = m.lastSync ? new Date(m.lastSync).toLocaleString('pt-BR') : '—';
+  return `<section class="card" style="margin-bottom:14px"><header><h3>${ico('trend')}Mercado Livre: custo de publicidade (ADS)</h3>${chip}</header><div class="body stack">
+    <p style="margin:0">Traz o custo do Product Ads <b>por anúncio e por dia</b> direto da API do Mercado Livre (grátis) e desconta do lucro: Visão geral e Produtos passam a mostrar o lucro líquido final, ACOS e TACOS. As chaves ficam guardadas só no script da sua planilha; a chave secreta nunca volta para o navegador.</p>
+    ${old ? `<div class="alert bad">${ico('warn')}<div><b>Atualize o script da planilha para a versão 4.</b> Cole o código de “Passo a passo” abaixo <b>mantendo as linhas <code>var TOKEN</code> e <code>var PORTAL</code> que já estão lá</b>, salve, rode uma vez a função <code>instalarSincroniaAds</code> (botão Executar; autorize quando o Google pedir) e faça <b>Implantar › Gerenciar implantações › editar › Nova versão</b>.</div></div>` : ''}
+    ${m.callErr ? `<div class="alert bad">${ico('warn')}<div>${esc(m.callErr)}</div></div>` : ''}
+    ${m.lastError ? `<div class="alert bad">${ico('warn')}<div><b>Última sincronia com erro:</b> ${esc(m.lastError)}</div></div>` : ''}
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+      <li>Em <b>developers.mercadolivre.com.br › Meus aplicativos</b>, no seu aplicativo, deixe a <b>URI de redirect</b> exatamente assim: <code>${esc(red)}</code> e marque a permissão de <b>Publicidade</b> (Ads), além de leitura e <i>offline access</i>.</li>
+      <li>Informe o ID e a chave secreta do aplicativo e salve.</li>
+      <li>Clique em <b>Conectar Mercado Livre</b> e autorize com a conta que tem a campanha.</li></ol>
+    <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:end">
+      <label class="hint" style="display:flex;flex-direction:column;gap:5px">ID do aplicativo (Client ID)<input type="text" id="mlcid" inputmode="numeric" autocomplete="off" value="${esc(m.clientId || '')}" placeholder="só números"></label>
+      <label class="hint" style="display:flex;flex-direction:column;gap:5px">Chave secreta (Client Secret)<input type="password" id="mlsec" autocomplete="new-password" placeholder="${m.configured ? 'já guardada (preencha só para trocar)' : 'cole a chave secreta'}"></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="mlsave" ${old ? 'disabled' : ''}>Salvar chaves</button><button class="btn pri" data-act="mlconnect" ${!m.configured || old ? 'disabled' : ''}>${m.connected ? 'Reconectar' : 'Conectar'} Mercado Livre</button></div>
+    </div>
+    ${m.connected ? `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div><small>Conta do Mercado Livre</small><b class="num">${esc(m.user || '—')}</b></div><div><small>Última sincronia</small><b>${last}</b></div><div><small>Histórico buscado até</small><b class="num">${m.doneTo ? dbry(m.doneTo) : '—'}</b></div><div><small>Linhas de ADS na planilha</small><b class="num">${int((S.ads || []).length)}</b></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="mlsync" ${m.syncing ? 'disabled' : ''}>${m.syncing ? 'Sincronizando… (pode levar 1 a 3 minutos)' : 'Sincronizar ADS agora'}</button><button class="btn" data-act="mlsync" data-v="full" ${m.syncing ? 'disabled' : ''} title="Busca de novo os últimos 90 dias">Buscar 90 dias de novo</button><button class="btn" data-act="mldisc">Desconectar</button></div>
+    ${m.trigger ? '<p class="hint" style="margin:0">Sincronia automática ligada: todo dia por volta das 11h (o Mercado Livre fecha os números do dia anterior às 10h).</p>' : '<div class="alert">' + ico('warn') + '<div><b>Sincronia automática desligada.</b> No editor do Apps Script, selecione a função <code>instalarSincroniaAds</code> e clique em <b>Executar</b> uma vez (o Google pede autorização). Até lá, use “Sincronizar ADS agora”.</div></div>'}` : ''}
+  </div></section>`;
+}
 function vPlanilha() {
   if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
   const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = hasConn() ? pendingCount() : 0;
@@ -267,7 +308,7 @@ function vPlanilha() {
     <div style="display:flex;gap:8px"><input type="password" id="npw" style="flex:1" placeholder="Nova senha do portal" autocomplete="new-password"><button class="btn" data-act="genportal">Gerar script com esta senha</button></div>
     ${S.ui.portal ? '<div class="alert ok">' + ico('check') + '<div>Script gerado com a nova senha. Copie em “Passo a passo” abaixo.</div></div>' : ''}
   </div></section>`;
-  return oldScript + senha + `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
+  return oldScript + senha + mlSection() + `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
     ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><small>Última gravação/leitura</small><b>${Cloud.lastOk ? Cloud.lastOk.toLocaleString('pt-BR') : '—'}</b></div><div><small>Alterações aguardando envio</small><b class="num ${pend ? 'wn' : ''}">${pend}</b></div><div><small>Versão da planilha</small><b class="num">${Cloud.rev}</b></div><div><small>Dados neste navegador</small><b class="num">${int(S.lines.length)} vendas · ${S.products.length} produtos</b></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="ctest">Testar conexão</button><button class="btn" data-act="csync">Sincronizar agora</button><button class="btn" data-act="cupload" title="Grava na planilha tudo o que está neste navegador (só insere e atualiza, nunca apaga)">Enviar dados deste navegador</button></div>
@@ -282,7 +323,7 @@ function vPlanilha() {
   </div></section></div>
   <section class="card"><header><h3>${ico('list')}Passo a passo (uma vez só)</h3></header><div class="body stack">
     <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>Crie uma planilha nova no Google Sheets (ex.: "Painel ML - Banco de dados").</li><li>Abra <b>Extensões &gt; Apps Script</b>, apague o código que vier e cole o script abaixo. O token já está preenchido.</li><li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b>. Em "Executar como" escolha <b>Eu</b> e em "Quem pode acessar" escolha <b>Qualquer pessoa</b>. Autorize quando o Google pedir.</li><li>Copie a URL que termina em <b>/exec</b>, cole acima e clique em <b>Salvar e conectar</b>.</li><li>Ao mudar o script no futuro, use <b>Implantar &gt; Gerenciar implantações &gt; Editar &gt; Nova versão</b>.</li></ol>
-    <div style="display:flex;gap:8px;align-items:center"><button class="btn" data-act="copyscript">Copiar script</button><span class="hint">As abas Vendas, Produtos, Movimentos, Confirmacoes, Config e Importacoes são criadas sozinhas.</span></div>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn" data-act="copyscript">Copiar script</button><span class="hint">As abas Vendas, Produtos, Movimentos, Confirmacoes, Config, Importacoes e Ads são criadas sozinhas.</span></div>
     <textarea readonly rows="8" id="gs" style="width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--fg);font:12px ui-monospace,Menlo,Consolas,monospace">${esc(scriptWithToken())}</textarea>
   </div></section>`;
 }

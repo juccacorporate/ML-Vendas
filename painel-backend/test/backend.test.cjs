@@ -141,4 +141,80 @@ ok('evolução de colunas: cabeçalho antigo ganha colunas novas sem perder dado
     g.clearCache(); assert.ok(g.post({ action: 'login', senha: 'Senha-Teste9' }).ok);
   });
 }
+
+// publicidade (versão 4): chaves do ML, autorização e sincronia de ADS com a API simulada
+{ const { fakeMl } = require('./fake-ml.cjs');
+  const SEC = 'segredo-de-teste-1234567890', RED = 'https://exemplo.vercel.app/painel/';
+  const ml = fakeMl(); const g = createEnv(T, null, { ml: ml.handler });
+  const P = (b) => g.post(Object.assign({ token: T }, b));
+  ok('ads: status inicial sem configuração; chamadas sem token são recusadas', () => {
+    const s = P({ action: 'mlStatus' }); assert.ok(s.ok && !s.configured && !s.connected);
+    assert.strictEqual(g.post({ action: 'mlStatus', token: 'x' }).code, 'token');
+    assert.strictEqual(g.post({ action: 'adsSync' }).code, 'token');
+  });
+  ok('ads: cadastro valida ID, chave e endereço de retorno e nunca devolve a chave', () => {
+    assert.strictEqual(P({ action: 'mlSetup', clientId: 'abc', secret: SEC, redirect: RED }).code, 'ml_cid');
+    assert.strictEqual(P({ action: 'mlSetup', clientId: '5934', secret: SEC, redirect: RED }).code, 'ml_cid');
+    assert.strictEqual(P({ action: 'mlSetup', clientId: '1234567890', secret: SEC, redirect: 'https://mal.com/x' }).code, 'ml_redirect');
+    assert.strictEqual(P({ action: 'mlSetup', clientId: '1234567890', secret: '', redirect: RED }).code, 'ml_secret');
+    const s = P({ action: 'mlSetup', clientId: '1234567890', secret: SEC, redirect: RED });
+    assert.ok(s.ok && s.configured && !s.connected, JSON.stringify(s)); assert.ok(!JSON.stringify(s).includes(SEC));
+    assert.ok(!JSON.stringify(g.get({ action: 'read', token: T })).includes(SEC));
+    assert.ok(P({ action: 'mlSetup', clientId: '1234567890', secret: '', redirect: RED }).configured, 'trocar só o endereço mantém a chave');
+  });
+  let state;
+  ok('ads: link de autorização com state; código com state errado é recusado', () => {
+    const a = P({ action: 'mlAuthUrl' }); assert.ok(a.ok);
+    assert.ok(a.url.startsWith('https://auth.mercadolivre.com.br/authorization?response_type=code&client_id=1234567890&redirect_uri=' + encodeURIComponent(RED)));
+    state = a.url.match(/state=([a-f0-9]{32})/)[1];
+    assert.strictEqual(P({ action: 'mlCode', code: 'TG-code-ok', state: 'f'.repeat(32) }).code, 'ml_state');
+    assert.strictEqual(ml.st.calls.length, 0, 'nada vai ao ML sem state válido');
+  });
+  ok('ads: código válido conecta; o mesmo state não serve duas vezes', () => {
+    const s = P({ action: 'mlCode', code: 'TG-code-ok', state }); assert.ok(s.ok && s.connected, JSON.stringify(s)); assert.strictEqual(s.user, '123456');
+    assert.strictEqual(P({ action: 'mlCode', code: 'TG-code-ok', state }).code, 'ml_state');
+    assert.ok(!JSON.stringify(s).includes('APP_USR') && !JSON.stringify(s).includes('TG-refresh'));
+  });
+  ok('ads: sincroniza 89 dias por anúncio, com grupo de vários anúncios e sobra sem anúncio', () => {
+    const r = P({ action: 'adsSync' }); assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(r.days, 89); assert.ok(!r.partial);
+    const ads = g.get({ action: 'read', token: T }).tables.Ads;
+    const days = new Set(ads.map(a => a.day)); assert.strictEqual(days.size, 89);
+    const d = [...days].sort().pop(), k = Number(d.slice(8)) % 2 ? 1 : 2, of = l => ads.find(a => a.day === d && a.lid === l);
+    assert.strictEqual(of('MLB111').cost, 5.5 * k); assert.strictEqual(of('MLB111').damt, 40);
+    assert.strictEqual(of('MLB222').cost, 6 * k); assert.strictEqual(of('MLB333').cost, 3 * k); assert.ok(!of('MLB444'));
+    const rest = ads.find(a => a.day === d && a.lid === '' && a.id === d + '|grp:G2'); assert.strictEqual(rest.cost, 1 * k);
+    const tot = ads.filter(a => a.day === d).reduce((s, a) => s + a.cost, 0); assert.strictEqual(tot, 15.5 * k);
+    assert.strictEqual(g.props.ads_groups && JSON.parse(g.props.ads_groups).G1, 'I:MLB111');
+    assert.ok(!ml.st.calls.some(u => /ad_groups\/G1\/ads/.test(u)), 'grupo de um anúncio só não precisa da lista');
+  });
+  ok('ads: segunda rodada só rebusca os últimos dias e não duplica linhas', () => {
+    const before = g.get({ action: 'read', token: T }).tables.Ads.length; ml.st.calls.length = 0;
+    const r = P({ action: 'adsSync' }); assert.ok(r.ok); assert.strictEqual(r.days, 3);
+    assert.strictEqual(g.get({ action: 'read', token: T }).tables.Ads.length, before);
+  });
+  ok('ads: anúncio que sumiu de um dia fica com custo zero (sem apagar linha)', () => {
+    const d = g.get({ action: 'read', token: T }).tables.Ads.map(a => a.day).sort().pop();
+    g.post({ token: T, ops: [{ t: 'Ads', op: 'upsert', rows: [{ id: d + '|MLB999', day: d, lid: 'MLB999', cost: 50 }] }] });
+    P({ action: 'adsSync' });
+    assert.strictEqual(g.get({ action: 'read', token: T }).tables.Ads.find(a => a.id === d + '|MLB999').cost, 0);
+  });
+  ok('ads: token vencido é renovado com o refresh; refresh revogado pede nova conexão', () => {
+    g.props.ml_access_exp = '1'; const r = P({ action: 'adsSync' }); assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(g.props.ml_access, 'APP_USR-acc-2');
+    g.props.ml_access_exp = '1'; ml.st.revoked = true;
+    const f = P({ action: 'adsSync' }); assert.strictEqual(f.code, 'ml'); assert.ok(/Conecte de novo/.test(f.error));
+    const s = P({ action: 'mlStatus' }); assert.ok(!s.connected && s.configured && /Conecte de novo/.test(s.lastError));
+  });
+  ok('ads: conta sem Product Ads dá mensagem clara', () => {
+    const ml2 = fakeMl({ noAds: true }), h = createEnv(T, null, { ml: ml2.handler });
+    h.post({ token: T, action: 'mlSetup', clientId: '1234567890', secret: SEC, redirect: RED });
+    const st = h.post({ token: T, action: 'mlAuthUrl' }).url.match(/state=(\w+)/)[1];
+    h.post({ token: T, action: 'mlCode', code: 'TG-code-ok', state: st });
+    const r = h.post({ token: T, action: 'adsSync' }); assert.strictEqual(r.code, 'ml'); assert.ok(/Product Ads/.test(r.error), r.error);
+  });
+  ok('ads: instalarSincroniaAds cria um gatilho diário só (sem duplicar)', () => {
+    g.ctx.instalarSincroniaAds(); g.ctx.instalarSincroniaAds();
+    assert.strictEqual(g.triggers.length, 1); assert.strictEqual(g.triggers[0].getHandlerFunction(), 'adsSyncDiario');
+    assert.ok(P({ action: 'mlStatus' }).trigger);
+  });
+}
 console.log(`\n${n} testes do Apps Script passaram`);
