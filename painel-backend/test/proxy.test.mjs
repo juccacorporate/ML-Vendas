@@ -4,7 +4,9 @@ import { painelRequest } from '../../api/_lib/painelProxy.js';
 const require = createRequire(import.meta.url);
 const { createEnv } = require('./mock-sheets.cjs');
 const T = 'tok-abc';
-const sheet = createEnv(T);
+import crypto from 'node:crypto';
+const SENHA = 'Senha-Teste9';
+const sheet = createEnv(T, 'sal1:' + crypto.createHash('sha256').update('sal1' + SENHA).digest('hex'));
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTESTE123/exec';
 let calls = [];
 globalThis.fetch = async (url, init = {}) => {
@@ -43,37 +45,34 @@ await ok('falha de rede vira erro 504 legível (sem derrubar a função)', async
   const r = await painelRequest({ method: 'POST', headers: h(), body: { ops: [{ t: 'Config', op: 'set', kv: { a: 1 } }] }, env: {} }); globalThis.fetch = keep;
   assert.strictEqual(r.status, 504);
 });
-// entrada por senha (sessão assinada no servidor)
+// entrada por senha: quem confere a senha e assina a sessão é o Apps Script; na Vercel só fica a URL
 {
-  const env = { PAINEL_WEBAPP_URL: URL_OK, PAINEL_TOKEN: T, PAINEL_SENHA: 'Senha-de-Teste1' };
-  await ok('modo informa se a entrada por senha está configurada', async () => {
+  const env = { PAINEL_WEBAPP_URL: URL_OK };
+  await ok('modo informa se a entrada por senha está ativa (URL no servidor)', async () => {
     assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'modo' }, headers: {}, env })).body.senha, true);
     assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'modo' }, headers: {}, env: {} })).body.senha, false);
   });
-  await ok('login sem configuração no servidor: 503 claro', async () => {
-    const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': 'x' }, env: { PAINEL_TOKEN: T } });
-    assert.strictEqual(r.status, 503); assert.strictEqual(r.body.code, 'sem_config');
+  await ok('login sem URL no servidor: 503 claro, sem chamar o Google', async () => {
+    calls = []; const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': 'x' }, env: {} });
+    assert.strictEqual(r.status, 503); assert.strictEqual(r.body.code, 'sem_config'); assert.strictEqual(calls.length, 0);
   });
   let sess;
   await ok('senha certa devolve sessão; com ela lê e grava sem token no navegador', async () => {
-    const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': 'Senha-de-Teste1', 'x-forwarded-for': '1.1.1.1' }, env });
-    assert.strictEqual(r.status, 200); sess = r.body.session; assert.ok(sess && !sess.includes(T));
+    const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': SENHA, 'x-forwarded-for': '1.1.1.1' }, env });
+    assert.strictEqual(r.status, 200, JSON.stringify(r)); sess = r.body.session; assert.ok(sess && !sess.includes(T));
     const rd = await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': sess }, env }); assert.strictEqual(rd.status, 200, JSON.stringify(rd));
     const w = await painelRequest({ method: 'POST', headers: { 'x-painel-sessao': sess }, body: { ops: [{ t: 'Config', op: 'set', kv: { s: 1 } }] }, env }); assert.strictEqual(w.status, 200);
   });
   await ok('senha errada: 401, e muitas tentativas bloqueiam o IP', async () => {
     for (let i = 0; i < 8; i++) assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': 'errada', 'x-forwarded-for': '9.9.9.9' }, env })).status, 401);
-    const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': 'Senha-de-Teste1', 'x-forwarded-for': '9.9.9.9' }, env });
+    const r = await painelRequest({ method: 'GET', query: { action: 'login' }, headers: { 'x-painel-senha': SENHA, 'x-forwarded-for': '9.9.9.9' }, env });
     assert.strictEqual(r.status, 429);
   });
-  await ok('sessão adulterada, expirada ou de outra senha é recusada', async () => {
-    calls = [];
+  await ok('sessão adulterada ou malformada é recusada', async () => {
     const bad = sess.slice(0, -2) + (sess.endsWith('AA') ? 'BB' : 'AA');
-    assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': bad }, env })).body.code, 'sessao');
-    const later = Date.now() + 31 * 864e5;
-    assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': sess }, env, now: later })).body.code, 'sessao');
-    assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': sess }, env: { ...env, PAINEL_SENHA: 'nova' } })).body.code, 'sessao');
-    assert.strictEqual(calls.length, 0);
+    const r = await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': bad }, env });
+    assert.strictEqual(r.status, 401); assert.strictEqual(r.body.code, 'sessao');
+    calls = []; assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': 'lixo' }, env })).body.code, 'sessao'); assert.strictEqual(calls.length, 0);
   });
 }
 console.log(`\n${n} testes do proxy passaram`);

@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { painelRequest } from '../../api/_lib/painelProxy.js';
@@ -11,9 +12,10 @@ const { createEnv } = require('./mock-sheets.cjs');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.argv[2] || 3940), testXlsx = process.argv[3];
 const TOKEN = 'tok-e2e';
-const sheet = createEnv(TOKEN);
-// PAINEL_DEV_SENHA=... liga a entrada por senha (como as variáveis de ambiente da Vercel)
-const ENV = process.env.PAINEL_DEV_SENHA ? { PAINEL_SENHA: process.env.PAINEL_DEV_SENHA, PAINEL_TOKEN: TOKEN, PAINEL_WEBAPP_URL: 'https://script.google.com/macros/s/AKfycbxMOCK123/exec' } : {};
+// PAINEL_DEV_SENHA=... liga a entrada por senha (senha no script, URL "na Vercel")
+const DEV_PW = process.env.PAINEL_DEV_SENHA;
+const sheet = createEnv(TOKEN, DEV_PW ? 'dev:' + crypto.createHash('sha256').update('dev' + DEV_PW.replace(/\s+/g, '')).digest('hex') : null);
+const ENV = DEV_PW ? { PAINEL_WEBAPP_URL: 'https://script.google.com/macros/s/AKfycbxMOCK123/exec' } : {};
 const log = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url); if (u.hostname !== 'script.google.com') throw new Error('host inesperado');

@@ -2,8 +2,11 @@
 const vm = require('vm');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const toBytes = buf => Array.from(buf).map(b => (b > 127 ? b - 256 : b)); // o Apps Script devolve bytes com sinal
 
-function createEnv(token) {
+function createEnv(token, portal) {
+  const cache = {};
   const sheets = {};            // nome -> { cells: Map, formats: {col: fmt}, frozen }
   const props = {};
   let lockHeld = false;
@@ -37,19 +40,28 @@ function createEnv(token) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (lockHeld) return false; lockHeld = true; return true; }, releaseLock: () => { lockHeld = false; } }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
-    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) },
+    Utilities: {
+      formatDate: (d) => d.toISOString().slice(0, 10),
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, s) => toBytes(crypto.createHash(alg).update(String(s), 'utf8').digest()),
+      computeHmacSha256Signature: (v, k) => toBytes(crypto.createHmac('sha256', String(k)).update(String(v)).digest()),
+      base64EncodeWebSafe: (bytes) => Buffer.from(bytes.map(b => b & 255)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+    },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = String(v); } }) },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     console
   };
   vm.createContext(ctx);
   let code = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   if (token) code = code.replace("var TOKEN = '__TOKEN__';", `var TOKEN = '${token}';`);
+  if (portal) code = code.replace("var PORTAL = '__PORTAL__';", `var PORTAL = '${portal}';`);
   vm.runInContext(code, ctx);
   return {
     sheets, props, ctx,
     get: (params) => JSON.parse(ctx.doGet({ parameter: params }).text),
     post: (body, params = {}) => JSON.parse(ctx.doPost({ postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) }, parameter: params }).text),
-    setLock: (v) => { lockHeld = v; }
+    setLock: (v) => { lockHeld = v; },
+    clearCache: () => { Object.keys(cache).forEach(k => delete cache[k]); }
   };
 }
 module.exports = { createEnv };

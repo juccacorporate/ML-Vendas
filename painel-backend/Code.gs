@@ -17,7 +17,11 @@
  * sobrescreve um produto que já existe.
  */
 var TOKEN = '__TOKEN__';
-var VERSION = 2;
+// Senha do portal (versão 3): guardada só como 'sal:hash' (SHA-256). O painel gera esta linha na tela "Planilha".
+// Quem entra com a senha recebe uma sessão assinada com o TOKEN; o TOKEN nunca sai daqui.
+var PORTAL = '__PORTAL__';
+var SESSION_DAYS = 30;
+var VERSION = 3;
 var STRICT = { Produtos: 1, Movimentos: 1 }; // tabelas em que atualizar sem _base é recusado
 
 var TABLES = {
@@ -56,10 +60,14 @@ function respond_(query, body) {
     if (!TOKEN || TOKEN === '__TOKEN__') {
       return out_({ ok: false, code: 'sem_token', error: 'O TOKEN ainda não foi configurado no script. Troque __TOKEN__ pelo token que o painel gerou e implante uma Nova versão.' });
     }
-    if (String(p.token || '') !== TOKEN) {
+    var action = String(p.action || (body ? 'write' : 'read'));
+    if (action === 'login') return out_(login_(p.senha));
+    var viaToken = !!p.token && String(p.token) === TOKEN;
+    if (!viaToken && p.session) {
+      if (!sessionOk_(p.session)) return out_({ ok: false, code: 'sessao', error: 'Sessão expirada. Entre de novo com a senha.' });
+    } else if (!viaToken) {
       return out_({ ok: false, code: 'token', error: 'Token inválido. Confira se o token do painel é o mesmo do script.' });
     }
-    var action = String(p.action || (body ? 'write' : 'read'));
     if (action === 'ping') return out_({ ok: true, version: VERSION, rev: getRev_(), tables: Object.keys(TABLES) });
     if (action === 'rev') return out_({ ok: true, rev: getRev_() });
     if (action === 'read') return out_(readAll_());
@@ -69,6 +77,47 @@ function respond_(query, body) {
   } catch (err) {
     return out_({ ok: false, code: 'erro', error: String(err && err.message ? err.message : err) });
   }
+}
+
+/* ---------- senha do portal e sessão ---------- */
+
+function hex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+function portalOn_() {
+  return !!PORTAL && PORTAL !== '__PORTAL__' && PORTAL.indexOf(':') > 0;
+}
+
+function passwordOk_(pw) {
+  var i = PORTAL.indexOf(':');
+  var salt = PORTAL.slice(0, i);
+  var got = hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + String(pw || '').replace(/\s+/g, ''), Utilities.Charset.UTF_8));
+  return got === PORTAL.slice(i + 1);
+}
+
+function sign_(exp) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature('sessao|' + exp + '|' + PORTAL, TOKEN)).replace(/=+$/, '');
+}
+
+function login_(pw) {
+  if (!portalOn_()) return { ok: false, code: 'sem_config', error: 'A senha do portal ainda não foi configurada no script da planilha.' };
+  var cache = CacheService.getScriptCache();
+  var fails = Number(cache.get('loginFails') || 0);
+  if (fails >= 30) return { ok: false, code: 'tentativas', error: 'Muitas tentativas erradas. Espere 15 minutos.' };
+  if (!passwordOk_(pw)) {
+    cache.put('loginFails', String(fails + 1), 900);
+    return { ok: false, code: 'senha', error: 'Senha incorreta.' };
+  }
+  var exp = Date.now() + SESSION_DAYS * 864e5;
+  return { ok: true, session: exp + '.' + sign_(exp), exp: exp };
+}
+
+function sessionOk_(s) {
+  if (!portalOn_()) return false;
+  var m = String(s || '').match(/^(\d{10,16})\.([A-Za-z0-9_-]{20,})$/);
+  if (!m || Number(m[1]) <= Date.now()) return false;
+  return m[2] === sign_(m[1]);
 }
 
 /* ---------- planilha ---------- */

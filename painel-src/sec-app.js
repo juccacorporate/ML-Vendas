@@ -287,8 +287,7 @@ async function act(a, t) {
     case 'logout': dropSession(); Cloud.conn = { url: '', token: '' }; try { localStorage.removeItem('pml.conn'); } catch (e) { /* ignora */ } location.hash = '#visao-geral'; location.reload(); return;
     case 'retryload': setStatus('syncing'); render(true); await cloudLoadFirst(); render(true); return;
     case 'dismissmsg': S.syncMsg = ''; break;
-    case 'copytok': copyText(Cloud.conn.token, null); return;
-    case 'copyurl': copyText(Cloud.conn.url, null); return;
+    case 'genportal': { const pw = (($('#npw') || {}).value || '').trim(); if (pw.length < 6) { alert_('Use uma senha com pelo menos 6 caracteres.'); return; } u.portal = await portalHash(pw); break; }
     case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
