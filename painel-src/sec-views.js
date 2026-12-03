@@ -246,21 +246,26 @@ function vImportar() {
 
 /* ====================== Planilha: conexão com o banco de dados ====================== */
 function randomToken() { const a = new Uint8Array(18); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); }
-function scriptWithToken() { return APPS_SCRIPT.replace("var TOKEN = '__TOKEN__';", "var TOKEN = '" + (S.ui.tok || Cloud.conn.token || '__TOKEN__') + "';"); }
+function scriptWithToken() {
+  return APPS_SCRIPT.replace("var TOKEN = '__TOKEN__';", "var TOKEN = '" + (S.ui.tok || Cloud.conn.token || '__TOKEN__') + "';")
+    .replace("var PORTAL = '__PORTAL__';", "var PORTAL = '" + (S.ui.portal || '__PORTAL__') + "';");
+}
+// senha do portal -> 'sal:sha256(sal + senha sem espaços)', a mesma conta que o Apps Script faz no login
+async function portalHash(pw) {
+  const salt = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + String(pw).replace(/\s+/g, '')));
+  return salt + ':' + Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
+}
 function vPlanilha() {
   if (DEMO) return `<div class="alert">${ico('warn')}<div><b>Esta é a versão de demonstração.</b> Os dados de exemplo ficam só neste navegador. Na versão publicada na Vercel, esta tela conecta o painel ao seu banco de dados no Google Sheets.</div></div>`;
   const tok = S.ui.tok || Cloud.conn.token, c = Cloud.conn, pend = hasConn() ? pendingCount() : 0;
   const stl = { ok: ['Conectado e salvo', 'good'], syncing: ['Sincronizando…', 'acc'], pending: ['Salvando…', 'warn'], error: ['Com erro', 'bad'], off: ['Não conectado', ''], demo: ['Demonstração', ''] }[Cloud.status];
-  const oldScript = Cloud.loaded && Cloud.script < 2 ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Atualize o script da planilha (versão 2, com trava contra sobrescrita).</b> No Apps Script, cole o código de “Passo a passo” abaixo <b>mantendo a linha <code>var TOKEN = '…'</code> que já está lá</b>, salve e faça <b>Implantar › Gerenciar implantações › editar › Nova versão</b>. Até lá, a planilha aceita gravações sem conferir a versão de cada linha.</div></div>` : '';
-  const senha = `<section class="card" style="margin-bottom:14px"><header><h3>${ico('bolt')}Entrar com senha em qualquer navegador</h3>${Cloud.sess ? '<span class="chip good">Em uso neste navegador</span>' : ''}</header><div class="body stack">
-    <p style="margin:0">Com isto ativo, qualquer navegador ou computador abre o painel só com a <b>senha do portal</b> e já lê a versão mais nova da planilha. Não há cópia guardada no navegador nem link para copiar.</p>
-    <ol style="margin:0;padding-left:20px;line-height:1.8">
-      <li>Na Vercel, abra o projeto › <b>Settings › Environment Variables</b> e crie as três variáveis (ambiente <b>Production</b>):
-        <div class="hint" style="line-height:2"><code>PAINEL_SENHA</code> = a senha do portal · <code>PAINEL_TOKEN</code> = ${Cloud.conn.token ? '<button class="btn sm" data-act="copytok">Copiar token</button>' : 'o token que está no script (var TOKEN)'} · <code>PAINEL_WEBAPP_URL</code> = ${Cloud.conn.url ? '<button class="btn sm" data-act="copyurl">Copiar URL</button>' : 'a URL do Web App (termina em /exec)'}</div></li>
-      <li>Em <b>Deployments</b>, no último deploy, clique em <b>⋯ › Redeploy</b> (as variáveis só valem para um deploy novo).</li>
-      <li>Pronto: abra o painel em outro navegador e entre com a senha.</li>
-    </ol>
-    <p class="hint" style="margin:0">O token e a URL ficam só no servidor. Trocar a senha (ou o token) na Vercel desconecta todas as sessões abertas.</p>
+  const oldScript = Cloud.loaded && Cloud.script < 3 ? `<div class="alert bad" style="margin-bottom:14px">${ico('warn')}<div><b>Atualize o script da planilha (versão 3: senha do portal e trava contra sobrescrita).</b> No Apps Script, cole o código de “Passo a passo” abaixo <b>mantendo a linha <code>var TOKEN = '…'</code> que já está lá</b>, salve e faça <b>Implantar › Gerenciar implantações › editar › Nova versão</b>.</div></div>` : '';
+  const senha = `<section class="card" style="margin-bottom:14px"><header><h3>${ico('bolt')}Senha do portal</h3>${Cloud.sess ? '<span class="chip good">Em uso neste navegador</span>' : ''}</header><div class="body stack">
+    <p style="margin:0">Qualquer navegador ou computador abre o painel só com a senha do portal e já lê a versão mais nova da planilha. A senha fica guardada no script da planilha apenas como código (hash); o token nunca sai de lá.</p>
+    <p class="hint" style="margin:0">Para <b>trocar a senha</b>: digite a nova, clique em “Gerar script”, copie o script em “Passo a passo” e cole no Apps Script (mantendo a linha <code>var TOKEN</code>), depois <b>Implantar › Gerenciar implantações › editar › Nova versão</b>. Na Vercel basta a variável <code>PAINEL_WEBAPP_URL</code> com a URL do Web App.</p>
+    <div style="display:flex;gap:8px"><input type="password" id="npw" style="flex:1" placeholder="Nova senha do portal" autocomplete="new-password"><button class="btn" data-act="genportal">Gerar script com esta senha</button></div>
+    ${S.ui.portal ? '<div class="alert ok">' + ico('check') + '<div>Script gerado com a nova senha. Copie em “Passo a passo” abaixo.</div></div>' : ''}
   </div></section>`;
   return oldScript + senha + `<div class="g11"><section class="card"><header><h3>${ico('grid')}Estado da conexão</h3><span class="chip ${stl[1]}">${stl[0]}</span></header><div class="body stack">
     ${Cloud.err ? `<div class="alert bad">${ico('warn')}<div>${esc(Cloud.err)}</div></div>` : ''}

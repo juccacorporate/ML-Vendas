@@ -110,4 +110,35 @@ ok('evolução de colunas: cabeçalho antigo ganha colunas novas sem perder dado
     const v = c.get({ action: 'read', token: T }).tables.Vendas.filter(x => x.id === '2000000000000001'); assert.strictEqual(v.length, 1); assert.strictEqual(v[0].units, 3);
   });
 }
+// senha do portal (versão 3): sessão assinada pelo próprio script
+{ const crypto = require('crypto');
+  const portalOf = (pw, salt) => salt + ':' + crypto.createHash('sha256').update(salt + pw.replace(/\s+/g, '')).digest('hex');
+  const P = portalOf('Senha-Teste9', 'sal123');
+  const g = createEnv(T, P);
+  ok('portal: sem senha configurada, login responde sem_config', () => { assert.strictEqual(createEnv(T).post({ action: 'login', senha: 'x' }).code, 'sem_config'); });
+  ok('portal: senha errada é recusada e não lê nada', () => {
+    const r = g.post({ action: 'login', senha: 'errada' }); assert.strictEqual(r.code, 'senha'); assert.ok(!r.session);
+    assert.strictEqual(g.get({ action: 'read' }).code, 'token');
+  });
+  let sess;
+  ok('portal: senha certa (espaços ignorados) devolve sessão que lê e grava', () => {
+    const r = g.post({ action: 'login', senha: 'Senha-Teste9' }); assert.ok(r.ok && r.session, JSON.stringify(r)); sess = r.session;
+    assert.ok(!sess.includes(T)); assert.ok(g.post({ action: 'login', senha: ' Senha -Teste9 ' }).ok);
+    assert.ok(g.get({ action: 'read', session: sess }).ok);
+    assert.ok(g.post({ session: sess, ops: [{ t: 'Config', op: 'set', kv: { a: 1 } }] }).ok);
+  });
+  ok('portal: sessão adulterada, expirada ou de outra senha é recusada', () => {
+    const [exp, sig] = sess.split('.');
+    assert.strictEqual(g.get({ action: 'read', session: (Number(exp) + 1) + '.' + sig }).code, 'sessao');
+    assert.strictEqual(g.get({ action: 'read', session: exp + '.' + sig.slice(0, -1) + (sig.endsWith('A') ? 'B' : 'A') }).code, 'sessao');
+    const old = Date.now() - 1000; assert.strictEqual(g.get({ action: 'read', session: old + '.' + sig }).code, 'sessao');
+    const outra = createEnv(T, portalOf('outra', 'sal123')); assert.strictEqual(outra.get({ action: 'read', session: sess }).code, 'sessao');
+    const outroTok = createEnv('tok-diferente', P); assert.strictEqual(outroTok.get({ action: 'read', session: sess }).code, 'sessao');
+  });
+  ok('portal: 30 erros seguidos bloqueiam o login por 15 minutos', () => {
+    for (let i = 0; i < 30; i++) g.post({ action: 'login', senha: 'x' + i });
+    assert.strictEqual(g.post({ action: 'login', senha: 'Senha-Teste9' }).code, 'tentativas');
+    g.clearCache(); assert.ok(g.post({ action: 'login', senha: 'Senha-Teste9' }).ok);
+  });
+}
 console.log(`\n${n} testes do Apps Script passaram`);
