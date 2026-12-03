@@ -75,4 +75,17 @@ await ok('falha de rede vira erro 504 legível (sem derrubar a função)', async
     calls = []; assert.strictEqual((await painelRequest({ method: 'GET', query: { action: 'read' }, headers: { 'x-painel-sessao': 'lixo' }, env })).body.code, 'sessao'); assert.strictEqual(calls.length, 0);
   });
 }
+await ok('ações do Mercado Livre passam pela ponte só com os campos permitidos', async () => {
+  let sent; const keep = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { sent = JSON.parse(init.body); return keep(url, init); };
+  const r = await painelRequest({ method: 'POST', headers: h(), body: { action: 'mlStatus', ops: [{ t: 'Vendas', op: 'replace', rows: [], force: true }], token: 'injetado' }, env: {} });
+  globalThis.fetch = keep;
+  assert.strictEqual(r.status, 200, JSON.stringify(r)); assert.strictEqual(r.body.configured, false);
+  assert.deepStrictEqual(Object.keys(sent).sort(), ['action', 'token']); assert.strictEqual(sent.token, T);
+  const bad = await painelRequest({ method: 'POST', headers: h(), body: { action: 'mlSetup', clientId: 'x', secret: 'y', redirect: 'z' }, env: {} });
+  assert.strictEqual(bad.status, 422); assert.strictEqual(bad.body.code, 'ml_cid');
+  calls = []; const no = await painelRequest({ method: 'POST', headers: { 'x-painel-url': URL_OK }, body: { action: 'adsSync' }, env: {} });
+  assert.strictEqual(no.status, 401); assert.strictEqual(calls.length, 0);
+  assert.strictEqual((await painelRequest({ method: 'POST', headers: h(), body: { action: 'apagarTudo' }, env: {} })).status, 400);
+});
 console.log(`\n${n} testes do proxy passaram`);

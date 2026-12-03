@@ -22,7 +22,7 @@ html = rep(html, '<th>OK</th></tr></thead>', '<th>OK</th><th></th></tr></thead>'
 html = rep(html, "</td>\n  </tr>`).join('');\n  const more=", "</td>\n    <td><button class=\"btn sm\" data-act=\"sale\" data-id=\"${x.id}\">Detalhes</button></td>\n  </tr>`).join('');\n  const more=");
 html = rep(html, '<td colspan="2"></td></tr></tfoot>', '<td colspan="3"></td></tr></tfoot>');
 html = rep(html, 'function vVisao(){\n', 'function vVisao(){\n  if(!S.lines.length)return welcomeCard();\n');
-html = rep(html, '  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro', '  ${extraCards(A)}\n  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro');
+html = rep(html, '  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro', '  ${extraCards(A)}\n  ${adsCard(A,P,AD,showD)}\n  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro');
 html = rep(html, "<select id=\"vprod\" data-bind=\"vprod\" style=\"margin-left:auto\">", "<button class=\"btn\" data-act=\"newmanual\" style=\"margin-left:auto\">+ Venda manual</button><select id=\"vprod\" data-bind=\"vprod\">");
 // vCalc: preenchimento inicial depende de produtos existentes
 html = rep(html, "const top=S.products.map(", "const top=!S.products.length?null:S.products.map(");

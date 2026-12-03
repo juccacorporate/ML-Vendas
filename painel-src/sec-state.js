@@ -7,7 +7,7 @@ const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cove
 // archived: 0 ativo · 1 arquivado por você · 2 arquivado automático (sem venda há mais de ARCH_DAYS dias) · 3 reativado por você
 const isArch = p => p.archived === 1 || p.archived === 2;
 let S = {
-  lines: [], products: [], moves: [], ok: {}, recv: {}, auto: {}, cfg: defaultCfg(), importedAt: null, source: '',
+  lines: [], products: [], moves: [], ok: {}, recv: {}, auto: {}, cfg: defaultCfg(), importedAt: null, source: '', ads: [], ml: null,
   ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '', venv: '',
     open: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia' }
 };
@@ -29,6 +29,8 @@ function rowToProduct(r) {
 }
 const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived || 0 });
 const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || ''), _u: String(r.updatedAt || '') });
+// publicidade (aba Ads, preenchida só pela sincronia do Mercado Livre no script): custo por anúncio e dia
+const rowToAds = r => ({ day: String(r.day || '').slice(0, 10), lid: String(r.lid || '').toUpperCase(), cost: numv(r.cost), clicks: numv(r.clicks), prints: numv(r.prints), damt: numv(r.damt), iamt: numv(r.iamt), dun: numv(r.dun), iun: numv(r.iun) });
 const moveToRow = m => ({ id: m.id, pid: m.pid, date: m.date, type: m.type, qty: m.qty, cost: m.cost, note: m.note || '' });
 function rowsToCfg(rows) {
   const c = defaultCfg();
@@ -149,6 +151,7 @@ async function cloudLoad(opts = {}) {
       if (!(t.Config || []).length) cl.cfg = S.cfg;
     }
     S.lines = cl.lines; S.products = cl.products; S.moves = cl.moves; S.ok = cl.ok; S.recv = cl.recv; S.auto = cl.auto; S.cfg = cl.cfg; S.cfgU = cl.cfgU;
+    S.ads = (t.Ads || []).map(rowToAds).filter(a => /^\d{4}-\d{2}-\d{2}$/.test(a.day));
     Cloud.script = Number(j.version) || 1;
     const imp = (t.Importacoes || []).slice(-1)[0];
     S.importedAt = imp ? String(imp.at).replace('T', ' ').slice(0, 16) : S.importedAt; S.source = imp ? String(imp.file) : (S.source || (S.lines.length ? 'planilha' : ''));

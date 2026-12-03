@@ -280,7 +280,7 @@ async function act(a, t) {
       try {
         const j = await apiLogin(pw); lsSet('pml.sess', { s: j.session, exp: j.exp }); Cloud.sess = j.session;
         u.loginBusy = false; setStatus('syncing'); render(true);
-        await cloudLoadFirst(); render(true);
+        await cloudLoadFirst(); render(true); mlFinish(); mlLoad();
       } catch (e) { u.loginBusy = false; u.loginErr = e.message; render(true); setTimeout(() => { const i = $('#psenha'); if (i) i.focus(); }, 0); }
       return;
     }
@@ -288,11 +288,53 @@ async function act(a, t) {
     case 'retryload': setStatus('syncing'); render(true); await cloudLoadFirst(); render(true); return;
     case 'dismissmsg': S.syncMsg = ''; break;
     case 'genportal': { const pw = (($('#npw') || {}).value || '').trim(); if (pw.length < 6) { alert_('Use uma senha com pelo menos 6 caracteres.'); return; } u.portal = await portalHash(pw); break; }
+    /* Mercado Livre: publicidade (ADS) */
+    case 'mlsave': {
+      const cid = (val('mlcid') || '').trim(), sec = (val('mlsec') || '').trim();
+      if (!/^\d{6,20}$/.test(cid)) { alert_('O ID do aplicativo tem só números (veja em developers.mercadolivre.com.br › Meus aplicativos).'); return; }
+      await mlCall({ action: 'mlSetup', clientId: cid, secret: sec, redirect: mlRedirect() }, 'Chaves salvas no script da planilha.'); { const e = $('#mlsec'); if (e) e.value = ''; } return;
+    }
+    case 'mlconnect': {
+      const j = await mlCall({ action: 'mlAuthUrl' }); if (j && j.url) location.href = j.url; return;
+    }
+    case 'mlsync': {
+      S.ml = Object.assign({}, S.ml, { syncing: true }); render(true);
+      const j = await mlCall({ action: 'adsSync', full: t.dataset.v === 'full' });
+      if (S.ml) S.ml.syncing = false;
+      if (j) { await cloudLoad({ force: false }); alert_(`ADS sincronizado: ${j.days} dia(s), ${j.rows} linha(s)` + (j.partial ? '. Falta parte do histórico: clique de novo para continuar.' : '.')); }
+      render(true); return;
+    }
+    case 'mldisc': await mlCall({ action: 'mlDisconnect' }, 'Mercado Livre desconectado. Os custos de ADS já sincronizados continuam na planilha.'); return;
     case 'reload': location.reload(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
   }
   cacheSave(); render(true);
+}
+// chamadas da integração com o Mercado Livre (vão ao script da planilha, que guarda as chaves)
+const mlRedirect = () => location.origin + '/painel/';
+async function mlCall(body, okMsg) {
+  try {
+    const j = await api('', body);
+    if (j.status) S.ml = j.status; else if ('configured' in j) S.ml = j;
+    if (okMsg) alert_(okMsg);
+    render(true); return j;
+  } catch (e) {
+    S.ml = Object.assign({}, S.ml || {}, { syncing: false, callErr: e.message }); alert_(e.message); render(true); return null;
+  }
+}
+async function mlLoad() { if (mlLoad.busy || DEMO || !Cloud.loaded) return; mlLoad.busy = true; try { const j = await api('', { action: 'mlStatus' }); S.ml = j; } catch (e) { S.ml = { callErr: e.message }; } mlLoad.busy = false; render(true); }
+// volta da tela de autorização do Mercado Livre: /painel/?code=...&state=...
+const ML_RET = (() => {
+  const q = new URLSearchParams(location.search); if (!q.has('code') && !q.has('error')) return null;
+  const r = { code: q.get('code') || '', state: q.get('state') || '', error: q.get('error_description') || q.get('error') || '' };
+  history.replaceState(null, '', location.pathname + '#planilha'); return r;
+})();
+async function mlFinish() {
+  if (!ML_RET || ML_RET.done || !Cloud.loaded) return; ML_RET.done = true;
+  if (ML_RET.error || !ML_RET.code) { alert_('O Mercado Livre não autorizou: ' + (ML_RET.error || 'sem código')); return; }
+  const j = await mlCall({ action: 'mlCode', code: ML_RET.code, state: ML_RET.state }, 'Mercado Livre conectado! Buscando o custo de ADS…');
+  if (j && j.connected) await act('mlsync', { dataset: {} });
 }
 async function runTest(thenLoad) {
   const msg = []; let ok = true;
@@ -418,5 +460,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target &&
   if (!DEMO && hasConn()) setStatus('syncing');
   render();
   if (!DEMO && !hasConn()) { S.ui.modo = await apiModo(); render(true); const i = $('#psenha'); if (i) i.focus(); }
-  if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) cloudFlush(); }
+  if (hasConn()) { await cloudLoadFirst(); startPolling(); render(true); if (Cloud.loaded) { cloudFlush(); mlFinish(); mlLoad(); } }
 })();

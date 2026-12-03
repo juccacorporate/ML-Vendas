@@ -140,6 +140,7 @@ function compute() {
   E.anchor = anchor;
   E.first = S.lines.reduce((m, l) => (!m || l.day < m ? l.day : m), '') || anchor;
   autoArchive(); autoSettle();
+  indexAds();
 }
 function range() {
   const u = S.ui, a = E.anchor;
@@ -163,6 +164,35 @@ function agg(arr) {
   a.profit = a.real + a.prev; a.net = a.real + a.prev + sum(arr.filter(x => x.bucket === 'perda'), x => x.profit);
   a.prej = a.loss + a.negV; a.mReal = a.revReal > 0 ? a.real / a.revReal : null;
   a.ticket = safeDiv(a.rev, a.n); a.mc = a.cmv > 0 ? a.profit / a.cmv : null; a.mv = a.rev > 0 ? a.profit / a.rev : null;
+  return a;
+}
+/* ---------- publicidade (Product Ads) ----------
+   Custo de ADS por anúncio e dia (aba Ads). Entra no lucro do dia em que foi gasto, mesmo sem venda naquele dia.
+   Custo que o ML não liga a um anúncio, ou de anúncio sem produto cadastrado, fica como "sem produto" e conta no total. */
+let ADS = [];
+function indexAds() {
+  ADS = (S.ads || []).filter(a => a.cost || a.damt || a.iamt).map(a => { const p = LBY[a.lid] || null; return { ...a, pid: p ? p.id : '' }; });
+}
+const hasAds = () => ADS.length > 0;
+function adsAgg(r, pid) {
+  const o = { cost: 0, clicks: 0, prints: 0, amt: 0, un: 0 };
+  ADS.forEach(a => {
+    if (a.day < r[0] || a.day > r[1] || (pid !== undefined && a.pid !== pid)) return;
+    o.cost += a.cost; o.clicks += a.clicks; o.prints += a.prints; o.amt += a.damt + a.iamt; o.un += a.dun + a.iun;
+  });
+  o.cost = r2(o.cost); o.amt = r2(o.amt);
+  o.acos = o.amt > 0 ? o.cost / o.amt : null;   // ACOS: custo de ADS ÷ vendas atribuídas à publicidade
+  o.roas = o.cost > 0 ? o.amt / o.cost : null;
+  return o;
+}
+// custo de ADS por dia (opcionalmente de um produto) e por produto, no período
+function adsByDay(r, pid) { const m = {}; ADS.forEach(a => { if (a.day >= r[0] && a.day <= r[1] && (pid === undefined || a.pid === pid)) m[a.day] = (m[a.day] || 0) + a.cost; }); return m; }
+function adsByPid(r) { const m = {}; ADS.forEach(a => { if (a.day >= r[0] && a.day <= r[1]) { const k = a.pid || '-'; m[k] = (m[k] || 0) + a.cost; } }); return m; }
+// soma o ADS ao resumo de vendas: lucro final, ACOS e TACOS (custo de ADS ÷ faturamento total)
+function withAds(a, ad) {
+  a.ads = ad ? ad.cost : 0; a.adsAmt = ad ? ad.amt : 0; a.acos = ad ? ad.acos : null;
+  a.tacos = a.rev > 0 && a.ads > 0 ? a.ads / a.rev : (a.ads > 0 ? null : 0);
+  a.final = r2(a.net - a.ads);
   return a;
 }
 const marg = x => (S.ui.margin === 'custo' ? x.mc : x.mv);
