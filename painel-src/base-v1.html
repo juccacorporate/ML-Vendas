@@ -467,7 +467,7 @@ document.addEventListener('mousemove',e=>{
 
 /* ====================== componentes ====================== */
 const chipStatus=x=>x.bucket==='perda'?'<span class="chip bad">Perda</span>'
-  :x.bucket==='real'?`<span class="chip good" title="${x.manual?'Confirmado por você (OK)':'Mais de 30 dias desde a venda'}">${x.manual?'OK manual':'Realizado'}</span>`
+  :x.bucket==='real'?`<span class="chip good" title="${x.manual?'Confirmado por você (OK) ou pela planilha de recebimentos':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.manual?'Concluída · confirmada':'Concluída · 30 dias'}</span>`
   :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
 function memo(x){
   const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,`= A receber do ML (Total)  ${brl(x.tot)}`];

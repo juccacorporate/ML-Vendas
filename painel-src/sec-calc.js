@@ -1,20 +1,86 @@
-/* ====================== produtos: vínculo entre anúncio e produto ====================== */
+/* ====================== produtos: cadastro fixo (aba Produtos) ======================
+   Regra: o cadastro só cresce. Cada anúncio novo que aparece nas vendas vira um produto (cada variação/cor é
+   um produto próprio). Importar uma planilha nunca apaga nem junta produtos. Anúncios com o mesmo título
+   exato (o mesmo produto anunciado duas vezes) entram no mesmo produto. */
 const titleKey = t => norm(t).replace(/[^a-z0-9 .\-]/g, ' ').split(' ').filter(Boolean).slice(0, 4).join(' ');
 function shortName(t) { return t.replace(/\s+/g, ' ').split(' ').slice(0, 6).join(' '); }
+const titleNorm = t => norm(t || '').replace(/[^a-z0-9]+/g, ' ').trim();
+const nameFromTitle = t => String(t || 'Produto sem título').replace(/\s+/g, ' ').trim().slice(0, 90);
+// nome curto que distingue variações do mesmo anúncio-base: "Kit Exemplo · Preto Liso"
+function smartName(t, titles) {
+  const w = String(t || '').replace(/\s+/g, ' ').trim().split(' '), wn = w.map(norm);
+  let common = 0;
+  (titles || []).forEach(o => { const on = String(o || '').replace(/\s+/g, ' ').trim().split(' ').map(norm); if (on.join(' ') === wn.join(' ')) return; let i = 0; while (i < on.length && i < wn.length && on[i] === wn[i]) i++; if (i >= 4 && i > common) common = i; });
+  if (!common || common >= w.length) return nameFromTitle(t);
+  return nameFromTitle(w.slice(0, 4).join(' ') + ' · ' + w.slice(common).join(' '));
+}
 const NOLISTING = '(sem anúncio)';
+const ARCH_DAYS = 20;
+const newProduct = name => ({ id: uid(), key: '', name, cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 });
+const realListing = lid => !!lid && lid !== NOLISTING && lid !== '(manual)';
+function listingTitles() {
+  const m = {};
+  for (const l of S.lines) { const k = l.lid || NOLISTING; if (!m[k] || l.day >= m[k].day) m[k] = { t: l.title, day: l.day }; }
+  return m;
+}
 function ensureProducts() {
-  const byL = {}; S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; }));
-  const touched = new Set();
-  for (const l of S.lines) {
-    const lid = l.lid || NOLISTING;
-    if (byL[lid]) continue;
-    const k = titleKey(l.title);
-    let p = k && S.products.find(q => q.key && q.key === k);
-    if (!p) { p = { id: uid(), key: k, name: shortName(l.title || 'Produto sem título'), cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 }; S.products.push(p); }
+  if (!canWrite()) return false;
+  const LT = listingTitles(), ign = new Set(S.cfg.ignoreL || []), byL = {}, byT = {}, touched = new Set();
+  S.products.forEach(p => p.listings.forEach(l => { byL[l] = p; const t = LT[l] && titleNorm(LT[l].t); if (t && !byT[t]) byT[t] = p; }));
+  for (const lid of Object.keys(LT)) {
+    if (byL[lid] || ign.has(lid) || !realListing(lid)) continue;
+    const tn = titleNorm(LT[lid].t);
+    let p = tn && byT[tn];
+    if (!p) { p = newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))); S.products.push(p); if (tn) byT[tn] = p; }
     p.listings.push(lid); byL[lid] = p; touched.add(p);
   }
-  touched.forEach(p => { if (hasConn() && Cloud.loaded) pushProduct(p); });
+  touched.forEach(pushProduct);
   return touched.size > 0;
+}
+// uma vez só: o agrupamento antigo juntava variações (ex.: xuxinha marrom, preta e colorida) num produto só.
+// Separa por título exato; o produto original fica com a variação que mais vendeu (e com estoque e movimentos).
+function migrateProducts() {
+  if ((S.cfg.pmodel || 0) >= 2 || !S.lines.length || !canWrite()) return;
+  const LT = listingTitles(), units = {}, changed = new Set(), TT = Object.values(LT).map(x => x.t), nm = l => smartName(LT[l].t, TT);
+  S.lines.forEach(l => { const k = l.lid || NOLISTING; units[k] = (units[k] || 0) + (l.units || 0); });
+  const add = [];
+  S.products.slice().forEach(p => {
+    if (p.listings.some(l => LT[l] && p.name === shortName(LT[l].t))) { p.name = nm(p.listings.find(l => LT[l] && p.name === shortName(LT[l].t))); changed.add(p); }
+    if (p.listings.length < 2) return;
+    const g = {}, loose = [];
+    p.listings.forEach(l => { const t = LT[l] ? titleNorm(LT[l].t) : ''; if (!t) loose.push(l); else (g[t] = g[t] || []).push(l); });
+    const groups = Object.values(g); if (groups.length < 2) return;
+    groups.sort((a, b) => sum(b, l => units[l] || 0) - sum(a, l => units[l] || 0));
+    p.listings = groups[0].concat(loose); changed.add(p);
+    p.name = nm(groups[0][0]);
+    groups.slice(1).forEach(ls => add.push(Object.assign(newProduct(nm(ls[0])), { cost: p.cost, min: p.min, every: p.every, lead: p.lead, cover: p.cover, listings: ls })));
+  });
+  add.forEach(q => { S.products.push(q); changed.add(q); });
+  changed.forEach(pushProduct);
+  S.cfg.pmodel = 2; pushCfg();
+}
+// produto sem venda há mais de ARCH_DAYS dias vai para o arquivo (e volta sozinho se vender de novo)
+function autoArchive() {
+  if (!canWrite()) return;
+  const last = {};
+  E.forEach(x => { if (x.pid && !x.refunded && (!last[x.pid] || x.day > last[x.pid])) last[x.pid] = x.day; });
+  S.products.forEach(p => {
+    p.lastSale = last[p.id] || '';
+    if (!p.lastSale) return;
+    const idle = ddiff(E.anchor, p.lastSale) > ARCH_DAYS;
+    let to = p.archived;
+    if (idle && p.archived === 0) to = 2;
+    else if (!idle && (p.archived === 2 || p.archived === 3)) to = 0;
+    if (to !== p.archived) { p.archived = to; pushProduct(p); }
+  });
+}
+// baixa automática: 30 dias depois da venda (janela de reembolso do ML) sem confirmação nem recebimento,
+// a venda é concluída e o registro fica gravado na aba Confirmacoes (tipo "auto").
+function autoSettle() {
+  if (!canWrite()) return;
+  const at = TODAY, add = [];
+  E.forEach(x => { if (x.aged && !x.refunded && !S.ok[x.id] && !S.recv[x.id] && !S.auto[x.id]) { S.auto[x.id] = 1; add.push([x.id, { id: x.id, kind: 'auto', at }]); } });
+  qUpMany('Confirmacoes', add);
 }
 
 /* ====================== cálculo (regras herdadas do painel atual) ====================== */
@@ -22,6 +88,7 @@ const REFUND_RE = /cancelad|devolvid|devolucao (a caminho|finalizada|revisada)|r
 let E = [], PBY = {}, LBY = {};
 function compute() {
   _stc = null;
+  migrateProducts();
   if (ensureProducts() && !hasConn()) cacheSave();
   PBY = {}; LBY = {}; S.products.forEach(p => { PBY[p.id] = p; p.listings.forEach(l => { LBY[l] = p; }); });
   const tax = S.cfg.tax, banned = S.cfg.banned.map(norm).filter(Boolean);
@@ -48,6 +115,7 @@ function compute() {
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
   E.first = S.lines.reduce((m, l) => (!m || l.day < m ? l.day : m), '') || anchor;
+  autoArchive(); autoSettle();
 }
 function range() {
   const u = S.ui, a = E.anchor;
@@ -112,7 +180,7 @@ function statsAll() { return _stc || (_stc = statsCompute()); }
 function statsCompute() {
   const span = Math.max(1, ddiff(E.anchor, E.first) + 1);
   const W = Math.max(7, Math.min(S.cfg.win, span)), z = Z[S.cfg.service] || 1.65;
-  const list = S.products.filter(p => !p.archived && (p.listings.length)).map(p => {
+  const list = S.products.filter(p => !isArch(p) && (p.listings.length)).map(p => {
     const ser = daily(p.id, W), mu = mean(ser), sd = stdev(ser);
     const sk = stockOf(p), L = p.lead || S.cfg.lead, C = p.cover || S.cfg.cover;
     const ss = z * sd * Math.sqrt(L), rop = mu * L + ss;
