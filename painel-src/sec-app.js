@@ -271,6 +271,7 @@ document.addEventListener('change', e => {
   const b = t.dataset.bind, v = t.value, u = S.ui, p = t.dataset.id && PBY[t.dataset.id];
   switch (b) {
     case 'vprod': u.vprod = v; break;
+    case 'venv': u.venv = v; break;
     case 'from': u.from = v; break;
     case 'to': u.to = v; break;
     case 'showArch': u.showArch = t.checked; break;
@@ -286,6 +287,7 @@ document.addEventListener('change', e => {
     case 'calc': u.calc[t.dataset.k] = t.type === 'number' ? (v === '' ? '' : +v) : v; break;
     case 'calcprod': { const q = PBY[v]; if (q) { const L = E.filter(x => x.pid === q.id && !x.refunded), au = sum(L, x => x.units) || 1; u.calc.buy = q.cost; u.calc.ship = r2(sum(L, x => x.shf - x.shr) / au); u.calc.sale = r2(sum(L, x => x.rev) / au); } break; }
     case 'cfg_tax': S.cfg.tax = Math.max(0, +v || 0); pushCfg(); break;
+    case 'cfg_flexCost': S.cfg.flexCost = Math.max(0, +v || 0); pushCfg(); break;
     case 'cfg_capital': S.cfg.capital = Math.max(0, +v || 0); pushCfg(); break;
     case 'cfg_win': S.cfg.win = +v || 30; pushCfg(); break;
     case 'cfg_lead': S.cfg.lead = Math.max(1, +v || 15); pushCfg(); break;

@@ -3,12 +3,12 @@ const DEMO = RAW != null; // build de demonstração: dados de exemplo embutidos
 const CACHE_KEY = DEMO ? 'pml.demo.v2' : 'pml.cache.v2';
 const NUMF = ['units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'price', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra'];
 const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'lossReason', 'note'];
-const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0 });
+const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0, flexCost: 0 });
 // archived: 0 ativo · 1 arquivado por você · 2 arquivado automático (sem venda há mais de ARCH_DAYS dias) · 3 reativado por você
 const isArch = p => p.archived === 1 || p.archived === 2;
 let S = {
   lines: [], products: [], moves: [], ok: {}, recv: {}, auto: {}, cfg: defaultCfg(), importedAt: null, source: '',
-  ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '',
+  ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '', venv: '',
     open: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia' }
 };
 const PERSIST_UI = ['route', 'period', 'from', 'to', 'margin', 'metric', 'chart', 'vstatus', 'srt', 'showArch'];
@@ -31,14 +31,14 @@ const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.d
 function rowsToCfg(rows) {
   const c = defaultCfg();
   rows.forEach(({ key, value }) => {
-    if (['tax', 'capital', 'lead', 'cover', 'service', 'win', 'pmodel'].includes(key)) c[key] = numv(value, c[key]);
+    if (['tax', 'capital', 'lead', 'cover', 'service', 'win', 'pmodel', 'flexCost'].includes(key)) c[key] = numv(value, c[key]);
     else if (key === 'ignoreL') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.ignoreL = a.map(String); } catch (e) { /* ignora */ } }
     else if (key === 'lossShip') c.lossShip = !(String(value) === '0' || String(value) === 'false');
     else if (key === 'banned') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.banned = a.map(String); } catch (e) { /* ignora */ } }
   });
   return c;
 }
-const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0 });
+const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0, flexCost: c.flexCost || 0 });
 
 /* ---------- cache local (abre o painel na hora, mesmo sem internet) ---------- */
 // Na fila, vendas/produtos/movimentos são guardados só pela chave: a linha é refeita a partir do estado ao abrir
