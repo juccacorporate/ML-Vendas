@@ -68,6 +68,12 @@ td{border-bottom-color:transparent}
 .rz-sl-t{position:absolute;top:0;font-size:10.5px;line-height:13px;white-space:nowrap;font-weight:600}
 .rz-sl-t.f{color:var(--blue)}
 .rz-sl-t.c{color:var(--accent)}
+:root{--z:1}
+@media (min-width:1780px){:root{--z:1.05}}
+@media (min-width:2300px){:root{--z:1.2}}
+@media (min-width:2900px){:root{--z:1.45}}
+.app,.dlg{zoom:var(--z)}
+.dlg{max-height:calc(92vh / var(--z))}
 .acts{white-space:nowrap;text-align:right}
 .acts .btn{background:transparent;border-color:transparent;color:var(--fg-3);padding:4px 9px;font-size:12px}
 .acts .btn:hover{background:var(--surface-2);border-color:var(--line-2);color:var(--fg)}
