@@ -208,26 +208,48 @@ function modeTable(arr) {
 }
 
 /* ====================== estoque: saldo = base + movimentos − vendas ====================== */
-const MOVE_TYPES = { compra: 'Compra (entrada)', ajuste: 'Ajuste de inventário', perda: 'Perda / avaria', devolucao: 'Devolução ao estoque' };
+const MOVE_TYPES = { compra: 'Compra (entrada)', ajuste: 'Ajuste de inventário', perda: 'Perda / avaria', devolucao: 'Devolução ao estoque',
+  full_envio: 'Envio ao Full (casa → Full)', full_retorno: 'Retirada do Full (Full → casa)', full_compra: 'Compra enviada direto ao Full', full_ajuste: 'Contagem / ajuste do Full', full_perda: 'Perda / avaria no Full' };
+/* Dois locais de estoque por produto: CASA (o que você entrega por Flex, agência, coleta) e FULL (armazém do Mercado Livre).
+   Movimentos do Full usam tipos "full_*" (sem coluna nova na planilha). O Full só passa a existir para o produto na data do
+   primeiro movimento do Full: dali em diante as vendas pelo Full baixam do Full; antes disso tudo baixava da casa, como sempre. */
+const isFullMove = t => String(t).indexOf('full_') === 0;
+// efeito de um movimento em [casa, Full]
+function moveFx(m) {
+  switch (m.type) {
+    case 'full_envio': return [-m.qty, m.qty];
+    case 'full_retorno': return [m.qty, -m.qty];
+    case 'full_compra': case 'full_ajuste': case 'full_perda': return [0, m.qty];
+    default: return [m.qty, 0];
+  }
+}
+const fullFromOf = pid => S.moves.reduce((m, x) => (x.pid === pid && isFullMove(x.type) && (!m || x.date < m) ? x.date : m), '');
+const soldViaFull = (x, ff) => !!ff && x.modo === 'Full' && x.day >= ff;
 function stockOf(p) {
-  const L = E.filter(x => x.pid === p.id && !x.refunded), sold = sum(L, x => x.units);
-  const mv = S.moves.filter(m => m.pid === p.id);
-  const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), adj = sum(mv.filter(m => m.type !== 'compra'), m => m.qty);
-  const stock = p.stock + bought + adj - sold;
+  const L = E.filter(x => x.pid === p.id && !x.refunded);
+  const mv = S.moves.filter(m => m.pid === p.id), ff = fullFromOf(p.id);
+  const soldF = sum(L.filter(x => soldViaFull(x, ff)), x => x.units), sold = sum(L, x => x.units), soldC = sold - soldF;
+  let dC = 0, dF = 0; mv.forEach(m => { const f = moveFx(m); dC += f[0]; dF += f[1]; });
+  const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), boughtFull = sum(mv.filter(m => m.type === 'full_compra'), m => m.qty);
+  const adj = sum(mv.filter(m => !isFullMove(m.type) && m.type !== 'compra'), m => m.qty);
+  const casa = p.stock + dC - soldC, full = dF - soldF, stock = casa + full;
   const a = E.anchor, last = dadd(a, -13), u14 = sum(L.filter(x => x.day >= last), x => x.units) / 14;
-  const buys = mv.filter(m => m.type === 'compra');
+  const buys = mv.filter(m => m.type === 'compra' || m.type === 'full_compra');
   const lastBuy = buys.reduce((m, c) => (c.date > m ? c.date : m), ''), since = sum(L.filter(x => !lastBuy || x.day >= lastBuy), x => x.units);
   const lastCost = buys.length ? buys.slice().sort((x, y) => y.date.localeCompare(x.date))[0].cost : 0;
-  return { sold, bought, adj, stock, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv, value: Math.max(0, stock) * p.cost, lastCost };
+  return { sold, soldF, soldC, bought, boughtFull, adj, stock, casa, full, usesFull: !!ff, fullFrom: ff, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv,
+    value: Math.max(0, stock) * p.cost, valueFull: Math.max(0, full) * p.cost, valueCasa: Math.max(0, casa) * p.cost, lastCost };
 }
-// razão do ledger (kardex): saldo dia a dia
+// razão do ledger (kardex): saldo dia a dia, em total e por local
 function kardex(p) {
-  const rows = [{ date: '', type: 'base', desc: 'Estoque inicial cadastrado', qin: p.stock, qout: 0 }];
-  S.moves.filter(m => m.pid === p.id).forEach(m => rows.push({ date: m.date, type: m.type, desc: (MOVE_TYPES[m.type] || m.type) + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : ''), qin: m.qty > 0 ? m.qty : 0, qout: m.qty < 0 ? -m.qty : 0, mid: m.id }));
-  const byDay = {}; E.filter(x => x.pid === p.id && !x.refunded).forEach(x => { byDay[x.day] = (byDay[x.day] || 0) + x.units; });
-  Object.entries(byDay).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: 'Vendas do dia', qin: 0, qout: u }));
+  const ff = fullFromOf(p.id), rows = [{ date: '', type: 'base', desc: 'Estoque inicial cadastrado' + (ff ? ' (casa)' : ''), dC: p.stock, dF: 0 }];
+  S.moves.filter(m => m.pid === p.id).forEach(m => { const f = moveFx(m); rows.push({ date: m.date, type: m.type, desc: (MOVE_TYPES[m.type] || m.type) + (m.type === 'full_envio' || m.type === 'full_retorno' ? ' · ' + int(m.qty) + ' un.' : '') + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : ''), dC: f[0], dF: f[1], mid: m.id }); });
+  const byC = {}, byF = {};
+  E.filter(x => x.pid === p.id && !x.refunded).forEach(x => { const t = soldViaFull(x, ff) ? byF : byC; t[x.day] = (t[x.day] || 0) + x.units; });
+  Object.entries(byC).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: ff ? 'Vendas do dia (Flex, agência e outras)' : 'Vendas do dia', dC: -u, dF: 0 }));
+  Object.entries(byF).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: 'Vendas do dia pelo Full', dC: 0, dF: -u }));
   rows.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.type === 'base' ? -1 : 0));
-  let bal = 0; rows.forEach(r => { bal += r.qin - r.qout; r.bal = bal; });
+  let bc = 0, bf = 0; rows.forEach(r => { bc += r.dC; bf += r.dF; r.balC = bc; r.balF = bf; r.bal = bc + bf; const n = r.dC + r.dF; r.qin = n > 0 ? n : 0; r.qout = n < 0 ? -n : 0; });
   return rows;
 }
 
@@ -235,11 +257,34 @@ function kardex(p) {
 const Z = { 90: 1.28, 95: 1.65, 98: 2.05 };
 const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 const stdev = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1)); };
-function daily(pid, days, endKey) {
+function daily(pid, days, endKey, pick) {
   const end = endKey || E.anchor, out = new Array(days).fill(0), idx = {};
   for (let i = 0; i < days; i++) idx[dadd(end, -(days - 1 - i))] = i;
-  E.forEach(x => { if (x.pid === pid && !x.refunded && x.day in idx) out[idx[x.day]] += x.units; });
+  E.forEach(x => { if (x.pid === pid && !x.refunded && x.day in idx && (!pick || pick(x))) out[idx[x.day]] += x.units; });
   return out;
+}
+/* Plano por canal (Full × casa). Full: ponto de envio = venda/dia do Full × prazo até o Full receber + folga; alvo = cobrir o prazo + dias de cobertura do Full.
+   Casa: o que sobra depois de mandar ao Full precisa cobrir as vendas Flex/agência durante o prazo do fornecedor.
+   Compra ao fornecedor = alvo da casa + alvo do Full no horizonte (prazo + cobertura) − tudo que já existe (casa + Full). */
+const FULL_LABEL = { ruptura: ['Full sem estoque', 'bad'], comprar: ['Enviar ao Full', 'bad'], planejar: ['Planejar envio', 'warn'], ok: ['Full ok', 'good'], semgiro: ['Sem giro no Full', ''] };
+const CASA_LABEL = { ruptura: ['Casa sem estoque', 'bad'], comprar: ['Comprar p/ casa', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Casa ok', 'good'], semgiro: ['Sem giro na casa', ''] };
+function channelPlan(p, sk, W, L, C, z) {
+  const serF = daily(p.id, W, null, x => x.modo === 'Full'), serC = daily(p.id, W, null, x => x.modo !== 'Full');
+  const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21;
+  const muF = mean(serF), sdF = stdev(serF), muC = mean(serC), sdC = stdev(serC);
+  const ssF = z * sdF * Math.sqrt(Lf), ropF = muF * Lf + ssF, targetF = muF * (Lf + Cf) + ssF;
+  const ssC = z * sdC * Math.sqrt(L), ropC = muC * L + ssC, targetC = muC * (L + C) + ssC;
+  const on = sk.usesFull;
+  const needF = on && muF > 0 ? Math.max(0, Math.ceil(targetF - sk.full)) : 0;
+  const sendMax = Math.max(0, Math.floor(sk.casa - Math.ceil(muC * Lf))); // não deixa o Flex sem produto enquanto o envio viaja
+  const send = Math.min(needF, sendMax), casaAfter = sk.casa - send;
+  const horizon = muF * (L + C) + ssF;
+  const buy = on ? Math.max(0, Math.ceil(targetC + horizon - sk.casa - sk.full)) : 0;
+  const buyFull = Math.min(buy, Math.max(0, needF - send)), buyCasa = buy - buyFull;
+  const dlF = muF > 0 ? Math.max(0, sk.full) / muF : null, dlC = muC > 0 ? Math.max(0, casaAfter) / muC : null;
+  let stF = 'ok'; if (muF <= 0) stF = 'semgiro'; else if (sk.full <= 0) stF = 'ruptura'; else if (sk.full <= ropF) stF = 'comprar'; else if (dlF <= Lf + 7) stF = 'planejar';
+  let stC = 'ok'; if (muC <= 0) stC = 'semgiro'; else if (casaAfter <= 0) stC = 'ruptura'; else if (casaAfter <= ropC) stC = 'comprar'; else if (dlC <= L + 7) stC = 'planejar';
+  return { on, Lf, Cf, muF, sdF, muC, sdC, ssF, ssC, ropF, ropC, targetF, targetC, needF, send, sendMax, buy, buyFull, buyCasa, dlF, dlC, stF, stC, casaAfter };
 }
 let _stc = null;
 function statsAll() { return _stc || (_stc = statsCompute()); }
@@ -255,6 +300,8 @@ function statsCompute() {
     const daysLeft = mu > 0 ? Math.max(0, sk.stock) / mu : null;
     const target = mu * (L + C) + ss;
     let sugg = mu > 0 ? Math.max(0, Math.ceil(target - sk.stock)) : 0;
+    const ch = channelPlan(p, sk, W, L, C, z);
+    if (ch.on) sugg = ch.buy; // com Full ativo, a compra é a soma das necessidades da casa e do Full
     if (sugg > 0 && p.every > 0) sugg = Math.ceil(sugg / p.every) * p.every;
     const profit = sum(E.filter(x => x.pid === p.id && x.day > dadd(E.anchor, -W)), x => x.profit);
     const weeks = Math.min(8, Math.floor(span / 7)); const wk = [];
@@ -265,7 +312,7 @@ function statsCompute() {
     else if (sk.stock <= 0) status = 'ruptura';
     else if (sk.stock <= rop) status = 'comprar';
     else if (daysLeft != null && daysLeft <= L + 7) status = 'planejar';
-    return { p, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
+    return { p, ch, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
   });
   const tp = sum(list.filter(x => x.profit > 0), x => x.profit) || 1;
   let cum = 0;
@@ -284,7 +331,7 @@ const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
 
 /* ====================== caixa e patrimônio (do painel original) ====================== */
 function caixa() {
-  const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra'), m => m.qty * m.cost);
+  const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra' || m.type === 'full_compra'), m => m.qty * m.cost);
   const real = E.filter(x => x.bucket === 'real'), prev = E.filter(x => x.bucket === 'prev');
   const entradas = sum(real, x => x.liq - x.tax), perdas = sum(E, x => x.loss);
   const cash = S.cfg.capital - invest + entradas - perdas;

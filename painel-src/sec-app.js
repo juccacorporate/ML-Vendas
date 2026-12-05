@@ -198,16 +198,36 @@ async function act(a, t) {
     case 'kardex': u.kprod = u.kprod === id || !id ? '' : id; break;
     case 'move': u.modal = { type: 'move', pid: id, kind: 'compra' }; break;
     case 'mvt': setMoveKind(t.dataset.k); break;
+    case 'fmove': u.modal = { type: 'move', pid: id, kind: t.dataset.k || 'f_envio' }; break;
     case 'savemove': {
       const p = PBY[id], k = (u.modal && u.modal.kind) || 'compra', q = Number(val('vq')), d = val('vd') || TODAY;
-      if (!p || !isFinite(q) || val('vq') === '' || (k !== 'ajuste' && k !== 'contagem' && q <= 0) || (k === 'contagem' && q < 0)) { alert_('Informe uma quantidade válida.'); return; }
-      let qty = q, type = k;
-      if (k === 'contagem') { qty = q - stockOf(p).stock; type = 'ajuste'; if (qty === 0) { alert_('A contagem já bate com o saldo. Nada a ajustar.'); return; } }
-      if (k === 'perda') qty = -Math.abs(q);
-      const cost = k === 'compra' ? Number(val('vc')) || 0 : 0, note = (k === 'contagem' ? 'contagem física de ' + q + ' un.' + (val('vn') ? ' · ' : '') : '') + val('vn');
-      const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: id, date: d, type, qty, cost, note };
-      S.moves.push(m); pushMove(m);
-      if (k === 'compra' && cost > 0 && $('#vu') && $('#vu').checked && p.cost !== cost) { p.cost = cost; pushProduct(p); }
+      const anyQty = k === 'ajuste', zeroOk = k === 'contagem' || k === 'f_contagem';
+      if (!p || !isFinite(q) || val('vq') === '' || (!anyQty && !zeroOk && q <= 0) || (zeroOk && q < 0)) { alert_('Informe uma quantidade válida.'); return; }
+      const s0 = stockOf(p), vn = val('vn'), out = [];
+      const mk = (type, qty, cost, note) => ({ id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pid: id, date: d, type, qty, cost: cost || 0, note: note || '' });
+      const cost = k === 'compra' || k === 'f_compra' ? Number(val('vc')) || 0 : 0;
+      if (k === 'contagem') {
+        const qty = q - s0.casa; if (qty === 0) { alert_('A contagem já bate com o saldo da casa. Nada a ajustar.'); return; }
+        out.push(mk('ajuste', qty, 0, 'contagem física de ' + q + ' un.' + (vn ? ' · ' + vn : '')));
+      } else if (k === 'f_contagem') {
+        if (!s0.usesFull) { // primeira contagem do Full: ou as unidades já estavam contadas na casa (vira envio) ou são extras
+          const src = ((document.querySelector('input[name="fsrc"]:checked') || {}).value) || 'casa';
+          const note = 'início do controle do Full: ' + q + ' un.' + (src === 'casa' ? ' (já contadas na casa)' : ' (unidades à parte)') + (vn ? ' · ' + vn : '');
+          out.push(src === 'casa' && q > 0 ? mk('full_envio', q, 0, note) : mk('full_ajuste', q, 0, note));
+        } else {
+          const qty = q - s0.full; if (qty === 0) { alert_('A contagem já bate com o saldo do Full. Nada a ajustar.'); return; }
+          out.push(mk('full_ajuste', qty, 0, 'contagem física de ' + q + ' un. no Full' + (vn ? ' · ' + vn : '')));
+        }
+      } else if (k === 'f_envio') {
+        if (q > s0.casa && !confirm('A casa tem só ' + int(s0.casa) + ' un. no saldo. Enviar ' + int(q) + ' mesmo assim? (o saldo da casa ficará negativo)')) return;
+        out.push(mk('full_envio', q, 0, vn));
+      } else if (k === 'f_retorno') out.push(mk('full_retorno', q, 0, vn));
+      else if (k === 'f_compra') out.push(mk('full_compra', q, cost, vn));
+      else if (k === 'f_perda') out.push(mk('full_perda', -Math.abs(q), 0, vn));
+      else if (k === 'perda') out.push(mk('perda', -Math.abs(q), 0, vn));
+      else out.push(mk(k, q, cost, vn));
+      out.forEach(m => { S.moves.push(m); pushMove(m); });
+      if ((k === 'compra' || k === 'f_compra') && cost > 0 && $('#vu') && $('#vu').checked && p.cost !== cost) { p.cost = cost; pushProduct(p); }
       u.modal = null; break;
     }
     case 'delmove': S.moves = S.moves.filter(m => m.id !== id); qDel('Movimentos', id); break;
@@ -385,6 +405,8 @@ document.addEventListener('change', e => {
     case 'cfg_capital': S.cfg.capital = Math.max(0, +v || 0); pushCfg(); break;
     case 'cfg_win': S.cfg.win = +v || 30; pushCfg(); break;
     case 'cfg_lead': S.cfg.lead = Math.max(1, +v || 15); pushCfg(); break;
+    case 'cfg_leadFull': S.cfg.leadFull = Math.max(1, +v || 10); pushCfg(); break;
+    case 'cfg_coverFull': S.cfg.coverFull = Math.max(1, +v || 21); pushCfg(); break;
     case 'cfg_cover': S.cfg.cover = Math.max(1, +v || 30); pushCfg(); break;
     case 'cfg_service': S.cfg.service = +v || 95; pushCfg(); break;
     case 'lossShip': S.cfg.lossShip = v === '1'; pushCfg(); break;
