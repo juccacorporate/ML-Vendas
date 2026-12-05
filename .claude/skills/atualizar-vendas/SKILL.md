@@ -40,6 +40,21 @@ O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de ve
    - Compare com o arquivo lendo-o com `node_modules/xlsx` e o `parseMatrix` de `painel-src/base-v1.html`. Faça isso com um script no scratchpad, nunca no repo.
    - Venda que está no painel mas sumiu do relatório não é apagada pela importação: só avise.
 
+## Estoque do Full (quando o usuário pedir "atualiza o Full" / "estoque do Full", ou junto com as vendas)
+1. Importe as vendas primeiro, para o painel já ter as vendas Full de hoje.
+2. No Chrome, abra `https://vendedores.mercadolivre.com.br/anuncios/lista/space_management` (Anúncios › Gestão de estoque Full › Controle de estoque) e use `get_page_text`.
+   - Cada produto é um bloco com: Código ML, título, cor, colunas (Vendas 30d · R$ · Estoque médio · **A caminho** · Não aptas · **Aptas para venda** · Com tempo de estoque · Tempo até esgotar).
+   - "A caminho" com o texto "Em transferência" são unidades já no Full, mudando de centro.
+   - **Full do produto = Aptas para venda + Em transferência.** Não conte as extraviadas/não aptas. A soma de todos bate com "Uso dos seus espaços".
+3. Case cada bloco com os produtos do painel pelo título e pela cor (ex.: "Kit 144 Xuxinha Rabicó · Marrom-escuro Liso"). Produto do ML que não existe no painel (sem vendas ainda): só avise.
+4. No painel (aba logada, `javascript_tool`), para cada produto com Full no ML (ou que vende pelo Full):
+   - `qty = contagemML - stockOf(p).full` (se o produto ainda não usa Full, `stockOf(p).full` é 0).
+   - Crie `{id:'m'+…, pid, date:TODAY, type:'full_ajuste', qty, cost:0, note:'contagem do Full lida no ML: A aptas + T em transferência'}`, depois `S.moves.push(m); pushMove(m)` e, no fim, `render()`.
+   - Ao **ativar** o Full hoje, o painel desconta de novo as vendas Full de hoje, que o ML já descontou. Por isso confira `stockOf(p).full` depois e, se não bater com o ML, grave um segundo `full_ajuste` com a diferença (nota "acerto: vendas Full de hoje já descontadas pelo ML").
+   - Espere o selo "Salvo na planilha".
+5. Reporte uma tabela produto × Full (ML) × Full (painel) × dias de duração (`statsAll().list[i].ch.dlF`).
+   - O "Depósito: N un." da lista de anúncios é o estoque **declarado** para Flex. Não grave sozinho: o Flex físico o usuário digita na caixinha.
+
 ## Se der errado
 - O botão não aparece ou o ML pede login: pare e avise. O usuário precisa estar logado na Central de vendedores no Chrome.
 - O arquivo demora mais de 5 minutos: avise. O ML também manda o arquivo para o e-mail da conta.
