@@ -9,9 +9,9 @@ const isArch = p => p.archived === 1 || p.archived === 2;
 let S = {
   lines: [], products: [], moves: [], ok: {}, recv: {}, auto: {}, cfg: defaultCfg(), importedAt: null, source: '', ads: [], ml: null,
   ui: { route: 'visao', period: '30d', from: '', to: '', margin: 'custo', metric: 'lucro', chart: 'dia', prod: '', q: '', vstatus: 'todos', vprod: '', venv: '',
-    open: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia', stab: 'geral' }
+    open: {}, openP: {}, hid: {}, more: {}, kprod: '', sprod: '', modal: null, showArch: false, srt: 'urgencia', stab: 'geral' }
 };
-const PERSIST_UI = ['route', 'period', 'from', 'to', 'margin', 'metric', 'chart', 'vstatus', 'srt', 'showArch', 'stab'];
+const PERSIST_UI = ['route', 'period', 'from', 'to', 'margin', 'metric', 'chart', 'vstatus', 'srt', 'showArch', 'stab', 'hid'];
 
 /* ---------- normalização de linhas vindas da planilha ---------- */
 function rowToLine(r) {
