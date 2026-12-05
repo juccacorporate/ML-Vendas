@@ -458,9 +458,11 @@ function donut(parts,size=150){
 }
 const tipEl=$('#tip');
 document.addEventListener('mousemove',e=>{
-  const t=e.target.closest&&e.target.closest('[data-tip]');
+  const t=e.target.closest&&e.target.closest('[data-tip],[data-tiph]');
   if(!t){tipEl.style.display='none';return}
-  tipEl.textContent=t.getAttribute('data-tip');tipEl.style.display='block';
+  if(t.hasAttribute('data-tiph')){tipEl.innerHTML=t.getAttribute('data-tiph');tipEl.classList.add('rich')}
+  else{tipEl.textContent=t.getAttribute('data-tip');tipEl.classList.remove('rich')}
+  tipEl.style.display='block';
   const wd_=tipEl.offsetWidth,ht=tipEl.offsetHeight;
   tipEl.style.left=Math.min(innerWidth-wd_-8,e.clientX+14)+'px';tipEl.style.top=Math.min(innerHeight-ht-8,e.clientY+14)+'px';
 });
