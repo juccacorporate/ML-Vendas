@@ -1,6 +1,6 @@
 ---
 name: atualizar-vendas
-description: Atualiza as vendas do Painel ML a partir do Mercado Livre. Use quando o usuário pedir "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "sincroniza as vendas do ML" ou parecido. Baixa o Excel de vendas na Central de vendedores (Chrome do usuário), importa no painel e confere os números.
+description: Atualiza as vendas do Painel ML a partir do Mercado Livre. Use quando o usuário pedir "atualiza o software", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "sincroniza as vendas do ML" ou parecido. Baixa o Excel de vendas na Central de vendedores (Chrome do usuário), importa no painel, lê o estoque do Full e concilia Full × vendas (estatística de reposição).
 ---
 
 # Atualizar vendas do Mercado Livre no Painel ML
@@ -40,7 +40,12 @@ O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de ve
    - Compare com o arquivo lendo-o com `node_modules/xlsx` e o `parseMatrix` de `painel-src/base-v1.html`. Faça isso com um script no scratchpad, nunca no repo.
    - Venda que está no painel mas sumiu do relatório não é apagada pela importação: só avise.
 
-## Estoque do Full (quando o usuário pedir "atualiza o Full" / "estoque do Full", ou junto com as vendas)
+## Como o sistema se interliga (explique assim se perguntarem)
+- Cada venda importada com envio **Full** (coluna "Forma de entrega") a partir da 1ª contagem do Full do produto baixa do **Full** (`soldViaFull` em sec-calc.js); as demais baixam do **Flex (casa)**. Canceladas não baixam.
+- A Estatística usa o ritmo de cada canal (`channelPlan`: vendas Full/dia → quanto o Full dura, quando enviar ao Full e quanto comprar). Então importar as vendas já atualiza Full, ritmo e reposição sozinho.
+- A leitura do Full no ML serve de **conciliação**: depois de importar, o Full do painel (contagem anterior − vendas Full desde então) deve bater com o ML. A diferença é o que o painel não sabe: remessa que chegou ao Full, devolução que voltou ao Full, perda ou extravio.
+
+## Estoque do Full: SEMPRE depois de importar as vendas ("atualiza o software" = vendas + Full)
 1. Importe as vendas primeiro, para o painel já ter as vendas Full de hoje.
 2. No Chrome, abra `https://vendedores.mercadolivre.com.br/anuncios/lista/space_management` (Anúncios › Gestão de estoque Full › Controle de estoque) e use `get_page_text`.
    - Cada produto é um bloco com: Código ML, título, cor, colunas (Vendas 30d · R$ · Estoque médio · **A caminho** · Não aptas · **Aptas para venda** · Com tempo de estoque · Tempo até esgotar).
@@ -52,7 +57,10 @@ O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de ve
    - Crie `{id:'m'+…, pid, date:TODAY, type:'full_ajuste', qty, cost:0, note:'contagem do Full lida no ML: A aptas + T em transferência'}`, depois `S.moves.push(m); pushMove(m)` e, no fim, `render()`.
    - Ao **ativar** o Full hoje, o painel desconta de novo as vendas Full de hoje, que o ML já descontou. Por isso confira `stockOf(p).full` depois e, se não bater com o ML, grave um segundo `full_ajuste` com a diferença (nota "acerto: vendas Full de hoje já descontadas pelo ML").
    - Espere o selo "Salvo na planilha".
-5. Reporte uma tabela produto × Full (ML) × Full (painel) × dias de duração (`statsAll().list[i].ch.dlF`).
+   - **Conciliação** (antes de gravar): para cada produto anote `esperado = stockOf(p).full` (painel, já descontadas as vendas Full importadas) e `ML`. Diferença 0 = tudo certo, não grave nada.
+     - Diferença **positiva grande** (ex.: +100): provavelmente uma remessa da casa chegou ao Full. Pergunte ao usuário. Se foi envio da casa, grave `full_envio` (tira da casa e põe no Full) em vez de `full_ajuste`.
+     - Diferença pequena (±1 a 3): devolução, extravio ou venda de hoje feita depois do Excel. Grave `full_ajuste` com a nota.
+5. Reporte uma tabela produto × vendas Full no período × Full esperado (painel) × Full no ML × diferença × dias de duração (`statsAll().list[i].ch.dlF`).
    - O "Depósito: N un." da lista de anúncios é o estoque **declarado** para Flex. Não grave sozinho: o Flex físico o usuário digita na caixinha.
 
 ## Se der errado
