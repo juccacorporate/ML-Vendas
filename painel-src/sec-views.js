@@ -108,6 +108,37 @@ function repPlan(x) {
   return { lot, cycle, dOrder, orders, n30: orders.filter(d => d <= 30).length, cost: lot * x.p.cost, daysLeft: stock / mu };
 }
 const fmtD = d => (d < 1 ? 'hoje' : 'em ' + int(Math.round(d)) + ' dias');
+/* Balão do losango de pedido: o que repor (Flex e/ou Full) e quanto comprar para cobrir 15, 30 e 60 dias no ritmo de saída de cada canal. */
+function orderTip(x, a, d, i) {
+  const sk = x.sk, c = x.ch, on = sk.usesFull, cost = x.p.cost || 0;
+  const chs = (on ? [{ k: 'c', nm: 'Flex (casa)', mu: c.muC, st: sk.casa, rop: c.ropC }, { k: 'f', nm: 'Full', mu: c.muF, st: sk.full, rop: c.ropF }]
+    : [{ k: 'c', nm: 'Estoque', mu: x.mu, st: sk.stock, rop: x.rop }]).map(h => {
+    const proj = Math.max(0, h.st - h.mu * d);
+    return Object.assign(h, { proj, days: h.mu > 0 ? proj / h.mu : null, need: N => (h.mu > 0 ? Math.max(0, Math.ceil(h.mu * N - proj)) : 0) });
+  });
+  const act = chs.filter(h => h.mu > 0);
+  let flag = act.filter(h => h.proj <= h.rop);
+  if (!flag.length && act.length) flag = [act.slice().sort((p, q) => p.days - q.days)[0]];
+  const names = flag.map(h => (on ? (h.k === 'f' ? 'Full' : 'Flex') : 'estoque'));
+  const head = 'Repor ' + (on ? 'estoque do ' : '') + names.join(' e ');
+  const when = d < 1 ? 'agora' : dbry(dadd(a, Math.floor(d)));
+  const tot30 = sum(chs, h => h.need(30));
+  let o = `<div class="tp-t">${i === 0 ? 'Próximo pedido' : (i + 1) + 'º pedido'} · ${when}</div><div class="tp-h ${d < 1 ? 'bad' : 'ok'}">${head}</div><div class="tp-n">${esc(x.p.name)}</div>`;
+  chs.forEach(h => {
+    const isF = flag.includes(h);
+    o += `<div class="tp-c"><span class="tp-flag ${isF ? '' : 'ok'}">${isF ? 'repor' : 'ok por enquanto'}</span><b class="${h.k}">● ${h.nm}</b>`
+      + (h.mu > 0
+        ? `<div class="tp-s">${d < 1 ? 'saldo hoje' : 'saldo previsto'}: <b>${int(h.proj)} un.</b> · vende ${nf2.format(h.mu)}/dia · dura ${h.days < 1 ? 'menos de 1 dia' : int(h.days) + ' dias'}</div><div class="tp-g"><span>p/ 15 dias<b>${int(h.need(15))} un.</b></span><span>p/ 30 dias<b>${int(h.need(30))} un.</b></span><span>p/ 60 dias<b>${int(h.need(60))} un.</b></span></div>`
+        : '<div class="tp-s">sem vendas neste canal no período</div>')
+      + '</div>';
+  });
+  o += `<div class="tp-f">Quantidade = vendas/dia × dias − saldo (sem folga de segurança).${cost > 0 && tot30 > 0 ? ` Para 30 dias no total: <b>${int(tot30)} un. ≈ ${brl(tot30 * cost)}</b>.` : ''}`
+    + (d < 1 && on && c.send > 0 ? `<br>Do Flex dá para mandar ao Full agora: <b>${int(c.send)} un.</b>` : '')
+    + (d < 1 && x.sugg > 0 ? `<br>A análise sugere comprar <b>${int(x.sugg)} un.</b>${on ? ` (Full ${int(c.buyFull)} · Flex ${int(c.buyCasa)})` : ''} considerando prazo e cobertura.` : '')
+    + '</div>';
+  return o;
+}
+const tipRich = h => ' data-tiph="' + esc(h) + '"';
 function sparkSvg(vals, col) {
   if (!vals.length) return '';
   const w = 120, h = 34, mx = Math.max(1, ...vals), st = vals.length > 1 ? w / (vals.length - 1) : w;
@@ -139,7 +170,7 @@ function meetingView(st) {
       <div class="rz-name"><b><button class="rz-tg" data-act="hidep" data-id="${x.p.id}" title="Ocultar este produto da linha do tempo">−</button>${esc(x.p.name)}</b><span class="hint">${nf2.format(x.mu)} un./dia · saldo ${int(x.sk.stock)}</span><span class="hint"><i class="dot f"></i>Full ${x.sk.usesFull ? int(x.sk.full) : '—'} · <i class="dot c"></i>Flex ${int(x.sk.usesFull ? x.sk.casa : x.sk.stock)}</span></div>
       <div class="rz-lane"><div class="rz-track">${ticks.map(d => `<i class="rz-grid" style="left:${pct(d)}%"></i>`).join('')}
         <div class="rz-bar" style="width:${pct(r.daysLeft)}%;background:${colOf(x)}"${tipAttr([x.p.name, 'Estoque atual: ' + int(x.sk.stock) + ' un.', x.sk.stock > 0 ? 'Dura ~' + int(r.daysLeft) + ' dias (até ' + dbry(dadd(a, Math.floor(r.daysLeft))) + ')' : 'Sem estoque'])}>${r.daysLeft >= 6 ? `<span>${int(r.daysLeft)} d</span>` : ''}</div>
-        ${r.orders.filter(d => d <= H).map((d, i) => `<span class="rz-ord ${i === 0 ? 'first' : ''}" style="left:${pct(d)}%"${tipAttr([(i === 0 ? 'Próximo pedido' : (i + 1) + 'º pedido') + ': ' + (d < 1 ? 'fazer agora' : dbry(dadd(a, Math.floor(d)))), 'Comprar ~' + int(r.lot) + ' un. (' + brl(r.cost) + ')', 'Ritmo: 1 pedido a cada ' + int(Math.round(r.cycle)) + ' dias'])}></span>`).join('')}
+        ${r.orders.filter(d => d <= H).map((d, i) => `<span class="rz-ord ${i === 0 ? 'first' : ''}" style="left:${pct(d)}%"${tipRich(orderTip(x, a, d, i))}></span>`).join('')}
       </div>${subLine(x, r)}</div></div>`).join('')}
     <div class="rz-legend"><span><i style="background:var(--good)"></i>estoque cobre com folga</span><span><i style="background:var(--warn)"></i>planejar compra</span><span><i style="background:var(--bad)"></i>comprar agora</span><span><i class="rz-dia"></i>data de pedido (no ritmo atual)</span><span><i style="background:var(--blue);height:5px;vertical-align:2px"></i>Full · <i style="background:var(--accent);height:5px;vertical-align:2px"></i>Flex (casa): as duas linhas finas embaixo de cada produto mostram quanto dura o estoque de cada um</span></div></div>`;
   const cards = act.filter(({ x }) => !S.ui.hid[x.p.id]).map(({ x, r }) => {
