@@ -612,10 +612,16 @@ function vProdutos(){
     <div class="chart" data-chart="prod"></div>
     ${lr.length>1?`<div class="tw"><table><thead><tr><th>Anúncio</th><th>Título</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Lucro líq.</th></tr></thead><tbody>${lr.map(l=>`<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.a.units)}</td><td class="r">${brl(l.a.rev)}</td><td class="r">${brl(l.a.net)}</td></tr>`).join('')}</tbody></table></div>`:''}
     <div><h4 style="margin:6px 0 8px;font-size:13px">Por forma de envio</h4>${modeTable(x.arr)}</div>
-    <div><h4 style="margin:6px 0 8px;font-size:13px">Venda por venda <span class="hint">(passe o mouse no lucro para ver a memória de cálculo)</span></h4>${salesTable(x.arr,{noProd:true,key:'prod-'+sel,limit:100})}</div></div></section>`;
+    <div><h4 style="margin:6px 0 8px;font-size:13px">Vendas por dia <span class="hint">(clique no dia para ver venda por venda · passe o mouse no lucro para ver a memória de cálculo)</span></h4>${prodDays(x.arr,sel)}</div></div></section>`;
   return o;
 }
 
+function prodDays(arr,pid){
+  if(!arr.length)return '<div class="empty">Nenhuma venda neste período.</div>';
+  const g={};arr.forEach(v=>(g[v.day]=g[v.day]||[]).push(v));
+  const dk=Object.keys(g).sort().reverse();
+  return `<div class="stack">${dk.map(k=>{const v=g[k],a=agg(v),ck=pid+'|'+k,op=!!S.ui.openP[ck];return `<div class="day"><button data-act="pday" data-k="${ck}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro líquido do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>${op?`<div>${salesTable(v,{noProd:true,key:'pd-'+ck,limit:200})}</div>`:''}</div>`}).join('')}</div>`;
+}
 function filteredSales(){
   const u=S.ui,r=range(),q=norm(u.q);
   return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='perda'&&(x.refunded||x.risk)))

@@ -178,6 +178,10 @@ async function act(a, t) {
     case 'okday': E.filter(x => x.day === t.dataset.k && x.bucket === 'prev').forEach(x => { S.ok[x.id] = 1; pushConfirm(x.id, 'ok', true); }); break;
     case 'more': u.more[t.dataset.k] = 1; break;
     case 'day': u.open[t.dataset.k] = u.open[t.dataset.k] ? 0 : 1; break;
+    case 'pday': u.openP[t.dataset.k] = u.openP[t.dataset.k] ? 0 : 1; break;
+    case 'hidep': u.hid = Object.assign({}, u.hid, { [id]: 1 }); break;
+    case 'showp': { const h = Object.assign({}, u.hid); delete h[id]; u.hid = h; break; }
+    case 'showall': u.hid = {}; break;
     case 'pick': u.prod = u.prod === id ? '' : id; break;
     case 'spick': u.sprod = id; break;
     case 'goprod': u.prod = id; break;

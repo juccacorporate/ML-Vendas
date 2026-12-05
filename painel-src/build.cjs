@@ -69,6 +69,12 @@ td{border-bottom-color:transparent}
 .rz-sl-t.f{color:var(--blue)}
 .rz-sl-t.c{color:var(--accent)}
 .flex-in{width:72px;text-align:right;font-weight:700;border-color:var(--accent)!important}
+.rz-tg{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:6px;padding:0;border:1px solid var(--line-2);border-radius:5px;background:var(--surface-2);color:var(--fg-3);font:700 13px/1 inherit;cursor:pointer;vertical-align:1px}
+.rz-tg:hover{color:var(--fg);border-color:var(--accent)}
+.rz-hidbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;font-size:12px;color:var(--fg-3);border-bottom:1px solid var(--line)}
+.rz-chip{border:1px dashed var(--line-2);background:transparent;color:var(--fg-2);border-radius:999px;padding:2px 10px;font-size:11.5px;cursor:pointer}
+.rz-chip:hover{border-color:var(--accent);color:var(--fg)}
+.rz-chip.all{border-style:solid;color:var(--accent)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
 .dot.f{background:var(--blue)}
 .dot.c{background:var(--accent)}
