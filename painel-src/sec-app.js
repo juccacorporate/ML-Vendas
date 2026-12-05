@@ -392,6 +392,10 @@ document.addEventListener('change', e => {
     case 'pname': if (p) { p.name = v.trim() || p.name; pushProduct(p); } break;
     case 'pcost': if (p) { p.cost = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'pstock': if (p) { p.stock = +v || 0; pushProduct(p); } break;
+    case 'pflex': if (p && v !== '' && isFinite(+v) && +v >= 0) { // contagem do Flex (casa) digitada direto na tabela
+      const q = Math.round(+v), diff = q - stockOf(p).casa;
+      if (diff) { const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pid: p.id, date: TODAY, type: 'ajuste', qty: diff, cost: 0, note: 'contagem do Flex (casa): ' + q + ' un.' }; S.moves.push(m); pushMove(m); }
+    } break;
     case 'pmin': if (p) { p.min = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'pevery': if (p) { p.every = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'plead': if (p) { p.lead = Math.max(0, +v || 0); pushProduct(p); } break;

@@ -68,6 +68,7 @@ td{border-bottom-color:transparent}
 .rz-sl-t{position:absolute;top:0;font-size:10.5px;line-height:13px;white-space:nowrap;font-weight:600}
 .rz-sl-t.f{color:var(--blue)}
 .rz-sl-t.c{color:var(--accent)}
+.flex-in{width:72px;text-align:right;font-weight:700;border-color:var(--accent)!important}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
 .dot.f{background:var(--blue)}
 .dot.c{background:var(--accent)}
