@@ -267,7 +267,7 @@ function daily(pid, days, endKey, pick) {
    Casa: o que sobra depois de mandar ao Full precisa cobrir as vendas Flex/agência durante o prazo do fornecedor.
    Compra ao fornecedor = alvo da casa + alvo do Full no horizonte (prazo + cobertura) − tudo que já existe (casa + Full). */
 const FULL_LABEL = { ruptura: ['Full sem estoque', 'bad'], comprar: ['Enviar ao Full', 'bad'], planejar: ['Planejar envio', 'warn'], ok: ['Full ok', 'good'], semgiro: ['Sem giro no Full', ''] };
-const CASA_LABEL = { ruptura: ['Casa sem estoque', 'bad'], comprar: ['Comprar p/ casa', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Casa ok', 'good'], semgiro: ['Sem giro na casa', ''] };
+const CASA_LABEL = { ruptura: ['Flex sem estoque', 'bad'], comprar: ['Comprar p/ Flex', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Flex ok', 'good'], semgiro: ['Sem giro no Flex', ''] };
 function channelPlan(p, sk, W, L, C, z) {
   const serF = daily(p.id, W, null, x => x.modo === 'Full'), serC = daily(p.id, W, null, x => x.modo !== 'Full');
   const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21;

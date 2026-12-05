@@ -48,84 +48,39 @@ function adsCard(A, P, AD, showD) {
     <p class="hint" style="margin:0">O ADS é descontado no dia em que foi gasto, mesmo que a venda não tenha acontecido naquele dia (dia com ADS e sem venda vira prejuízo do dia). O Mercado Livre fecha os números do dia anterior por volta das 10h.</p></div></section>`;
 }
 
-/* ====================== Estoque: abas Geral e Full × Casa ====================== */
-function stabs() {
-  return `<div class="seg" style="margin-bottom:14px;align-self:flex-start"><button data-act="ui" data-k="stab" data-v="geral" class="${S.ui.stab !== 'full' ? 'on' : ''}">Geral</button><button data-act="ui" data-k="stab" data-v="full" class="${S.ui.stab === 'full' ? 'on' : ''}">Full × Casa</button></div>`;
-}
-function vEstoque() { return stabs() + (S.ui.stab === 'full' ? vEstoqueFull() : vEstoqueGeral()); }
+/* ====================== Estoque (uma página só: colunas Flex/casa e Full) ====================== */
 const chipOf = (L, k) => { const [lb, cl] = L[k]; return `<span class="chip ${cl}">${lb}</span>`; };
-function vEstoqueFull() {
-  const st = statsAll(), SM = {}; st.list.forEach(x => { SM[x.p.id] = x; });
-  const rows = S.products.filter(p => !isArch(p) || stockOf(p).usesFull).map(p => ({ p, s: stockOf(p), t: SM[p.id] }))
-    .sort((a, b) => b.s.usesFull - a.s.usesFull || b.s.sold - a.s.sold);
-  const on = rows.filter(r => r.s.usesFull), off = rows.filter(r => !r.s.usesFull && r.t && r.t.ch.muF > 0);
-  const uF = sum(on, r => Math.max(0, r.s.full)), vF = sum(on, r => r.s.valueFull), uC = sum(rows, r => Math.max(0, r.s.casa)), vC = sum(rows, r => r.s.valueCasa);
-  const toSend = on.filter(r => r.t && (r.t.ch.stF === 'comprar' || r.t.ch.stF === 'ruptura')), sendU = sum(on, r => (r.t ? r.t.ch.send : 0));
-  const buyU = sum(on, r => (r.t ? r.t.sugg : 0)), buyV = sum(on, r => (r.t ? r.t.cost : 0));
-  let o = `<div class="alert ok">${ico('box')}<div><b>Dois estoques por produto.</b> <b>Full</b> = unidades dentro do armazém do Mercado Livre. <b>Casa</b> = o que você tem aí e entrega por Flex, agência ou coleta. Vendas pelo Full baixam do Full; as demais baixam da casa. Para cada produto, comece em <b>Contagem do Full</b> (informe quantas unidades estão no Full hoje); depois registre <b>Enviar ao Full</b> a cada remessa. O saldo do Full também pode ser acertado a qualquer hora olhando o painel do Mercado Livre.</div></div>
-  <div class="grid4">
-    <div class="card kpi"><div class="l">${ico('box')}Unidades no Full</div><div class="v num">${int(uF)}</div><div class="s"><span>${brl(vF)} a custo · ${on.length} produto(s) com Full ativo</span></div></div>
-    <div class="card kpi"><div class="l">${ico('box')}Unidades em casa</div><div class="v num">${int(uC)}</div><div class="s"><span>${brl(vC)} a custo (Flex, agência, coleta)</span></div></div>
-    <div class="card kpi"><div class="l">${ico('warn')}Enviar ao Full</div><div class="v num ${toSend.length ? 'neg' : ''}">${toSend.length}</div><div class="s"><span>${toSend.length ? int(sendU) + ' un. saindo da casa agora' : 'nenhum envio urgente'}</span></div></div>
-    <div class="card kpi"><div class="l">${ico('cash')}Comprar do fornecedor</div><div class="v num">${int(buyU)} un.</div><div class="s"><span>${buyU ? brl(buyV) + ' · soma das necessidades da casa e do Full' : 'estoque total cobre o período'}</span></div></div></div>
-  <section class="card"><div class="body" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo para o Full receber (dias)<input type="number" min="1" max="90" class="small-in" value="${S.cfg.leadFull || 10}" data-bind="cfg_leadFull"></label>
-    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Manter no Full para cobrir (dias)<input type="number" min="1" max="180" class="small-in" value="${S.cfg.coverFull || 21}" data-bind="cfg_coverFull"></label>
-    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo do fornecedor (dias)<input type="number" min="1" max="120" class="small-in" value="${S.cfg.lead}" data-bind="cfg_lead"></label>
-    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
-    <span class="hint" style="margin-left:auto;max-width:430px">O prazo do Full conta preparar, despachar e o Full registrar a entrada. As vendas dos últimos ${st.W} dias (${S.cfg.win}d na Estatística) definem o ritmo de cada canal.</span></div></section>
-  <section class="card"><header><h3>${ico('box')}Full × Casa por produto</h3></header>
-  <div class="tw"><table><thead><tr><th>Produto</th><th class="r">Casa</th><th class="r">Full</th><th class="r" title="Média de unidades vendidas por dia em cada canal">Venda/dia<br><span class="hint">Full · casa</span></th><th>Situação do Full</th><th>Situação da casa</th><th class="r" title="Quanto mandar da casa para o Full agora (sem deixar o Flex sem produto)">Enviar ao Full</th><th class="r" title="Quanto comprar do fornecedor para cobrir casa + Full">Comprar</th><th></th></tr></thead><tbody>
-  ${rows.map(({ p, s, t }) => {
-    const c = t && t.ch;
-    if (!s.usesFull) return `<tr><td><b>${esc(p.name)}</b>${c && c.muF > 0 ? `<div class="hint">vende ${nf2.format(c.muF)} un./dia pelo Full</div>` : ''}</td><td class="r">${int(s.casa)}</td><td class="r"><span class="hint">sem controle</span></td><td class="r">${c ? nf2.format(c.muF) + ' · ' + nf2.format(c.muC) : '—'}</td><td colspan="4"><span class="hint">Full ainda não controlado para este produto.</span></td><td style="white-space:nowrap"><button class="btn sm" data-act="fmove" data-k="f_contagem" data-id="${p.id}">Ativar Full</button></td></tr>`;
-    const dl = (v, stock) => (v == null ? '—' : stock <= 0 ? '0 d' : int(v) + ' d');
-    return `<tr><td style="min-width:240px"><b>${esc(p.name)}</b><div class="hint">Full controlado desde ${dbry(s.fullFrom)}${isArch(p) ? ' · arquivado' : ''}</div></td>
-    <td class="r ${s.casa < 0 ? 'neg' : ''}"><b>${int(s.casa)}</b><div class="hint">${c ? 'dura ' + dl(c.dlC, c.casaAfter) : ''}</div></td>
-    <td class="r ${s.full < 0 ? 'neg' : ''}"><b>${int(s.full)}</b><div class="hint">${c ? 'dura ' + dl(c.dlF, s.full) : ''}</div></td>
-    <td class="r">${c ? nf2.format(c.muF) + ' · ' + nf2.format(c.muC) : '—'}</td>
-    <td>${c ? chipOf(FULL_LABEL, c.stF) : ''}${c && c.stF === 'comprar' && !c.send ? '<div class="hint">sem saldo na casa para enviar</div>' : ''}</td>
-    <td>${c ? chipOf(CASA_LABEL, c.stC) : ''}</td>
-    <td class="r">${c && c.needF ? `<b>${int(c.send)} un.</b><div class="hint">Full precisa de ${int(c.needF)}</div>` : '—'}</td>
-    <td class="r">${t && t.sugg ? `<b>${int(t.sugg)} un.</b><div class="hint">p/ Full ${int(c.buyFull)} · p/ casa ${int(c.buyCasa)}</div>` : '—'}</td>
-    <td style="white-space:nowrap"><button class="btn sm" data-act="fmove" data-k="f_envio" data-id="${p.id}">Enviar ao Full</button> <button class="btn sm" data-act="fmove" data-k="f_contagem" data-id="${p.id}">Contagem do Full</button> <button class="btn sm" data-act="kardex" data-id="${p.id}" title="Ver o Kardex na aba Geral">Kardex</button></td></tr>`;
-  }).join('') || '<tr><td colspan="9"><div class="empty">Nenhum produto ainda.</div></td></tr>'}
-  </tbody></table></div>
-  <div class="body"><p class="hint" style="margin:0">Como ler: <b>Enviar ao Full</b> = quanto falta para o Full cobrir o prazo do Full + ${S.cfg.coverFull || 21} dias de venda, limitado ao que a casa pode ceder sem faltar para o Flex. <b>Comprar</b> = necessidade total (casa + Full) no prazo do fornecedor + ${S.cfg.cover} dias, descontado tudo que já existe. A divisão "p/ Full" e "p/ casa" mostra para onde a compra deve ir. ${off.length ? `<b>${off.length} produto(s) já vendem pelo Full e ainda não têm o Full controlado</b>: clique em "Ativar Full".` : ''}</p></div></section>`;
-  const kp = S.ui.kprod && PBY[S.ui.kprod];
-  if (kp) o += `<div class="alert">${ico('list')}<div>O Kardex de <b>${esc(kp.name)}</b> está na aba <a class="link" href="#estoque" data-act="ui" data-k="stab" data-v="geral">Geral</a>.</div></div>`;
-  return o;
-}
-function vEstoqueGeral() {
+function vEstoque() {
   const st = statsAll(), SM = {}; st.list.forEach(x => { SM[x.p.id] = x; });
   const nArch = S.products.filter(isArch).length;
   const rows = S.products.filter(p => S.ui.showArch || !isArch(p)).map(p => ({ p, s: stockOf(p), t: SM[p.id] })).sort((a, b) => isArch(a.p) - isArch(b.p) || b.s.sold - a.s.sold);
-  const val = sum(rows, r => r.s.value), units = sum(rows, r => Math.max(0, r.s.stock)), neg = rows.filter(r => r.s.stock < 0).length, alert = rows.filter(r => r.t && (r.t.status === 'comprar' || r.t.status === 'ruptura')).length;
+  const val = sum(rows, r => r.s.value), units = sum(rows, r => Math.max(0, r.s.stock)), uC = sum(rows, r => Math.max(0, r.s.casa)), uF = sum(rows.filter(r => r.s.usesFull), r => Math.max(0, r.s.full)), neg = rows.filter(r => r.s.stock < 0).length, alert = rows.filter(r => r.t && (r.t.status === 'comprar' || r.t.status === 'ruptura')).length;
   const kp = S.ui.kprod && PBY[S.ui.kprod];
   let o = `<div class="grid4">
     <div class="card kpi"><div class="l">${ico('cash')}Valor em estoque (custo)</div><div class="v num">${brl(val)}</div><div class="s"><span>capital parado</span></div></div>
-    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span>${rows.filter(r => !isArch(r.p)).length} ativos · ${nArch} arquivados</span></div></div>
+    <div class="card kpi"><div class="l">${ico('box')}Unidades em estoque</div><div class="v num">${int(units)}</div><div class="s"><span><i class="dot c"></i>Flex ${int(uC)} · <i class="dot f"></i>Full ${int(uF)} · ${nArch} arquivados</span></div></div>
     <div class="card kpi"><div class="l">${ico('warn')}Precisam de compra</div><div class="v num ${alert ? 'neg' : ''}">${alert}</div><div class="s"><span><a class="link" href="#estatistica">ver sugestões de reposição</a></span></div></div>
     <div class="card kpi"><div class="l">${ico('warn')}Saldo negativo</div><div class="v num ${neg ? 'neg' : ''}">${neg}</div><div class="s"><span>${neg ? 'falta registrar compras ou estoque inicial' : 'tudo conciliado'}</span></div></div></div>
-  <div class="alert ok">${ico('box')}<div><b>Cadastro fixo, salvo na aba Produtos da planilha.</b> Importar vendas nunca apaga nem junta produtos: cada anúncio novo (cada cor/variação) é cadastrado sozinho. Produto sem venda há mais de ${ARCH_DAYS} dias vai para os arquivados e volta se vender de novo. <b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam); registre compras, perdas e contagens em <b>Movimento</b>. Para separar o que está no <b>Full</b> do que está em <b>casa</b>, use a aba <b>Full × Casa</b>.</div></div>
+  <div class="alert ok">${ico('box')}<div><b>Cadastro fixo, salvo na aba Produtos da planilha.</b> Importar vendas nunca apaga nem junta produtos: cada anúncio novo (cada cor/variação) é cadastrado sozinho. Produto sem venda há mais de ${ARCH_DAYS} dias vai para os arquivados e volta se vender de novo. <b>Saldo = estoque inicial + entradas/ajustes − unidades vendidas</b> (canceladas não contam); registre compras, perdas e contagens em <b>Movimento</b>. As colunas <b>Flex (casa)</b> e <b>Full</b> mostram onde está cada unidade: em um produto, clique em <b>ativar Full</b> e informe quantas unidades estão no Full hoje; depois registre cada remessa em <b>+ Movimento › Enviar ao Full</b>. Vendas pelo Full baixam do Full; as demais, do Flex. A reposição (enviar ao Full e comprar) aparece em <b>Situação</b> e na Estatística.</div></div>
   <section class="card"><header><h3>${ico('box')}Produtos em circulação</h3>
     <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-bind="showArch" ${S.ui.showArch ? 'checked' : ''}> mostrar arquivados (${nArch})</label>
     <button class="btn sm" data-act="newprod">+ Novo produto</button></header>
-  <div class="tw"><table><thead><tr><th>Produto</th><th>Custo (CMV)</th><th>Estoque inicial</th><th class="r">Entradas</th><th class="r">Ajustes</th><th class="r">Vendidas</th><th class="r">Saldo</th><th class="r">Cobertura</th><th>Mín.</th><th>Recompra a cada</th><th>Situação</th><th></th></tr></thead><tbody>
+  <div class="tw"><table><thead><tr><th>Produto</th><th>Custo (CMV)</th><th>Estoque inicial</th><th class="r">Entradas</th><th class="r">Ajustes</th><th class="r">Vendidas</th><th class="r"><i class="dot c"></i>Flex (casa)</th><th class="r"><i class="dot f"></i>Full</th><th class="r">Cobertura</th><th>Mín.</th><th>Recompra a cada</th><th>Situação</th><th></th></tr></thead><tbody>
   ${rows.map(({ p, s, t }) => {
     const ev = p.every > 0 ? s.since / p.every : 0, ng = s.stock < 0;
     const sit = p.cost <= 0 ? '<span class="chip warn">sem custo</span>' : ng ? '<span class="chip bad">saldo negativo</span>' : t && (t.status === 'comprar' || t.status === 'ruptura') ? '<span class="chip bad">comprar</span>' : s.stock <= p.min ? '<span class="chip bad">abaixo do mínimo</span>' : p.every > 0 && ev >= 1 ? '<span class="chip bad">recomprar</span>' : t && t.status === 'planejar' ? '<span class="chip warn">planejar</span>' : '<span class="chip good">ok</span>';
     return `<tr class="${S.ui.kprod === p.id ? 'pick on' : ''}"><td style="min-width:300px"><textarea rows="2" data-bind="pname" data-id="${p.id}" title="${esc(p.name)}" style="width:100%;resize:vertical;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 9px;color:var(--fg);font:inherit;line-height:1.35">${esc(p.name)}</textarea>${p.archived === 2 ? ' <span class="chip" title="Arquivado automaticamente: sem vendas há mais de ' + ARCH_DAYS + ' dias">arquivado · sem venda há ' + ddiff(E.anchor, p.lastSale) + ' d</span>' : p.archived === 1 ? ' <span class="chip">arquivado</span>' : ''}<div class="hint">${p.listings.map(l => esc(l)).join(' · ') || 'sem anúncio vinculado'}${p.lastSale ? ' · última venda ' + dbry(p.lastSale) : ''}</div></td>
     <td><input type="number" step="0.01" min="0" class="small-in" value="${p.cost}" data-bind="pcost" data-id="${p.id}">${s.lastCost && Math.abs(s.lastCost - p.cost) > 0.004 ? `<div class="hint">última compra ${brl(s.lastCost)}</div>` : ''}</td>
     <td><input type="number" step="1" class="small-in" value="${p.stock}" data-bind="pstock" data-id="${p.id}"></td>
-    <td class="r">${int(s.bought + s.boughtFull)}</td><td class="r ${s.adj < 0 ? 'neg' : ''}">${s.adj ? (s.adj > 0 ? '+' : '') + int(s.adj) : '—'}</td><td class="r">${int(s.sold)}</td>
-    <td class="r ${ng ? 'neg' : ''}"><b>${int(s.stock)}</b><div class="hint">${brl(s.value)}</div>${s.usesFull ? `<div class="hint">casa ${int(s.casa)} · Full ${int(s.full)}</div>` : ''}</td>
-    <td class="r">${s.cover == null ? '—' : s.cover > 999 ? '>999 d' : int(s.cover) + ' d'}<div class="hint">${nf2.format(s.u14)} un./dia</div></td>
+    <td class="r">${int(s.bought + s.boughtFull)}</td><td class="r ${s.adj < 0 ? 'neg' : ''}">${s.adj ? (s.adj > 0 ? '+' : '') + int(s.adj) : '—'}</td><td class="r">${int(s.sold)}${s.usesFull ? `<div class="hint">Full ${int(s.soldF)} · Flex ${int(s.soldC)}</div>` : ''}</td>
+    <td class="r ${s.casa < 0 ? 'neg' : ''}"><b>${int(s.casa)}</b><div class="hint">${brl(s.valueCasa)}</div></td>
+    <td class="r ${s.full < 0 ? 'neg' : ''}">${s.usesFull ? `<b>${int(s.full)}</b><div class="hint">${brl(s.valueFull)}</div><button class="link" data-act="fmove" data-k="f_contagem" data-id="${p.id}" title="Informar a contagem atual do Full">contar</button>` : `<span class="hint">—</span><div><button class="link" data-act="fmove" data-k="f_contagem" data-id="${p.id}" title="Começar a controlar o estoque deste produto no Full">ativar Full</button></div>`}</td>
+    <td class="r">${s.cover == null ? '—' : s.cover > 999 ? '>999 d' : int(s.cover) + ' d'}<div class="hint">${nf2.format(s.u14)} un./dia</div>${s.usesFull && t ? `<div class="hint"><i class="dot f"></i>${t.ch.dlF == null ? '—' : int(t.ch.dlF) + ' d'} · <i class="dot c"></i>${t.ch.dlC == null ? '—' : int(t.ch.dlC) + ' d'}</div>` : ''}</td>
     <td><input type="number" step="1" min="0" class="small-in" style="width:64px" value="${p.min}" data-bind="pmin" data-id="${p.id}"></td>
     <td style="min-width:130px"><input type="number" step="1" min="0" class="small-in" value="${p.every || ''}" placeholder="ex.: 400" data-bind="pevery" data-id="${p.id}">${p.every > 0 ? `<div class="bar" style="margin-top:6px" title="${int(s.since)} vendidas desde ${s.lastBuy ? dbry(s.lastBuy) : 'o início'}"><i style="width:${Math.min(100, ev * 100)}%;background:${ev >= 1 ? 'var(--bad)' : ev >= .8 ? 'var(--warn)' : 'var(--accent)'}"></i></div><div class="hint">${int(s.since)}/${int(p.every)} un. vendidas</div>` : ''}</td>
-    <td>${sit}</td>
+    <td>${sit}${s.usesFull && t ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${chipOf(FULL_LABEL, t.ch.stF)}${chipOf(CASA_LABEL, t.ch.stC)}</div>${t.ch.send || t.sugg ? `<div class="hint">${t.ch.send ? 'enviar ao Full ' + int(t.ch.send) : ''}${t.ch.send && t.sugg ? ' · ' : ''}${t.sugg ? 'comprar ' + int(t.sugg) + ' (Full ' + int(t.ch.buyFull) + ' · Flex ' + int(t.ch.buyCasa) + ')' : ''}</div>` : ''}` : ''}</td>
     <td style="white-space:nowrap"><button class="btn sm" data-act="move" data-id="${p.id}">+ Movimento</button> <button class="btn sm" data-act="kardex" data-id="${p.id}">Kardex</button> <button class="btn sm" data-act="archive" data-id="${p.id}">${isArch(p) ? 'Reativar' : 'Arquivar'}</button> <button class="btn sm" data-act="pdel" data-id="${p.id}" title="Excluir o produto do cadastro">Excluir</button></td></tr>`;
-  }).join('') || '<tr><td colspan="12"><div class="empty">Nenhum produto ainda. Importe as vendas ou crie um produto.</div></td></tr>'}
+  }).join('') || '<tr><td colspan="13"><div class="empty">Nenhum produto ainda. Importe as vendas ou crie um produto.</div></td></tr>'}
   </tbody></table></div></section>`;
   if (kp) {
     const s = stockOf(kp), kd = kardex(kp), comprasW = s.buys.length ? sum(s.buys, m => m.qty * m.cost) / (sum(s.buys, m => m.qty) || 1) : 0;
@@ -170,16 +125,18 @@ function meetingView(st) {
   const next = act[0];
   const H = 60, pct = d => Math.max(0, Math.min(100, d / H * 100));
   const ticks = []; for (let d = 0; d <= H; d += 7) ticks.push(d);
+  // linha fina sob cada produto: quanto dura o estoque do Full (azul) e do Flex/casa (roxo)
+  const subLine = x => { if (!x.sk.usesFull) return '<div class="rz-sub"></div>'; const c = x.ch, w = d => (d == null ? 0 : pct(d)); return `<div class="rz-sub"><i class="rz-sb f" style="width:${w(c.dlF)}%"${tipAttr(['Full: ' + int(x.sk.full) + ' un.', c.dlF == null ? 'sem vendas pelo Full' : 'dura ~' + int(c.dlF) + ' dias'])}></i><i class="rz-sb c" style="width:${w(c.dlC)}%"${tipAttr(['Flex (casa): ' + int(x.sk.casa) + ' un.', c.dlC == null ? 'sem vendas pelo Flex' : 'dura ~' + int(c.dlC) + ' dias'])}></i></div>`; };
   const colOf = x => (x.status === 'ruptura' || x.status === 'comprar' ? 'var(--bad)' : x.status === 'planejar' ? 'var(--warn)' : 'var(--good)');
   const gantt = `<div class="rz-gantt">
     <div class="rz-row rz-head"><div></div><div class="rz-track">${ticks.map(d => `<span class="rz-tick" style="left:${pct(d)}%">${d === 0 ? 'hoje' : dbr(dadd(a, d))}</span>`).join('')}</div></div>
     ${act.map(({ x, r }) => `<div class="rz-row" data-act="spick" data-id="${x.p.id}" title="Clique para ver a análise detalhada">
-      <div class="rz-name"><b>${esc(x.p.name)}</b><span class="hint">${nf2.format(x.mu)} un./dia · saldo ${int(x.sk.stock)}</span></div>
-      <div class="rz-track">${ticks.map(d => `<i class="rz-grid" style="left:${pct(d)}%"></i>`).join('')}
+      <div class="rz-name"><b>${esc(x.p.name)}</b><span class="hint">${nf2.format(x.mu)} un./dia · saldo ${int(x.sk.stock)}</span><span class="hint">${x.sk.usesFull ? '<i class="dot f"></i>Full ' + int(x.sk.full) + ' · <i class="dot c"></i>Flex ' + int(x.sk.casa) : '&nbsp;'}</span></div>
+      <div class="rz-lane"><div class="rz-track">${ticks.map(d => `<i class="rz-grid" style="left:${pct(d)}%"></i>`).join('')}
         <div class="rz-bar" style="width:${pct(r.daysLeft)}%;background:${colOf(x)}"${tipAttr([x.p.name, 'Estoque atual: ' + int(x.sk.stock) + ' un.', x.sk.stock > 0 ? 'Dura ~' + int(r.daysLeft) + ' dias (até ' + dbry(dadd(a, Math.floor(r.daysLeft))) + ')' : 'Sem estoque'])}>${r.daysLeft >= 6 ? `<span>${int(r.daysLeft)} d</span>` : ''}</div>
         ${r.orders.filter(d => d <= H).map((d, i) => `<span class="rz-ord ${i === 0 ? 'first' : ''}" style="left:${pct(d)}%"${tipAttr([(i === 0 ? 'Próximo pedido' : (i + 1) + 'º pedido') + ': ' + (d < 1 ? 'fazer agora' : dbry(dadd(a, Math.floor(d)))), 'Comprar ~' + int(r.lot) + ' un. (' + brl(r.cost) + ')', 'Ritmo: 1 pedido a cada ' + int(Math.round(r.cycle)) + ' dias'])}></span>`).join('')}
-      </div></div>`).join('')}
-    <div class="rz-legend"><span><i style="background:var(--good)"></i>estoque cobre com folga</span><span><i style="background:var(--warn)"></i>planejar compra</span><span><i style="background:var(--bad)"></i>comprar agora</span><span><i class="rz-dia"></i>data de pedido (no ritmo atual)</span></div></div>`;
+      </div>${subLine(x)}</div></div>`).join('')}
+    <div class="rz-legend"><span><i style="background:var(--good)"></i>estoque cobre com folga</span><span><i style="background:var(--warn)"></i>planejar compra</span><span><i style="background:var(--bad)"></i>comprar agora</span><span><i class="rz-dia"></i>data de pedido (no ritmo atual)</span><span><i style="background:var(--blue);height:5px;vertical-align:2px"></i>Full · <i style="background:var(--accent);height:5px;vertical-align:2px"></i>Flex (casa): linha fina = quanto dura o estoque de cada um</span></div></div>`;
   const cards = act.map(({ x, r }) => {
     const [lb, cl] = STAT_LABEL[x.status], sold = sum(x.ser, v => v), wk = x.wk.slice().reverse();
     const tr = x.trend == null ? '' : `<span class="chip ${x.trend >= 0 ? 'good' : 'bad'}" title="Últimos 14 dias contra os 14 anteriores">${x.trend >= 0 ? '▲' : '▼'} ${x.trend > 3 ? '>300' : nf0.format(Math.abs(x.trend * 100))}%</span>`;
@@ -212,8 +169,8 @@ function fullCasaBlock(x) {
   const c = x.ch, dl = (v, s) => (v == null ? '—' : s <= 0 ? 'já acabou' : int(v) + ' dias');
   return `<div class="stack"><h4 style="margin:0;font-size:13px">Full × casa (os dois estoques deste produto)</h4>
     <div class="stats"><div><small>Full: saldo · venda/dia</small><b class="num">${int(x.sk.full)} un. · ${nf2.format(c.muF)}</b></div><div><small>Full dura</small><b class="num">${dl(c.dlF, x.sk.full)}</b></div><div><small>Ponto de envio ao Full</small><b class="num">${c.muF > 0 ? int(Math.ceil(c.ropF)) + ' un.' : '—'}</b></div><div><small>Enviar ao Full agora</small><b class="num">${c.needF ? int(c.send) + ' de ' + int(c.needF) + ' un.' : 'nada'}</b></div></div>
-    <div class="stats"><div><small>Casa: saldo · venda/dia</small><b class="num">${int(x.sk.casa)} un. · ${nf2.format(c.muC)}</b></div><div><small>Casa dura (após o envio)</small><b class="num">${dl(c.dlC, c.casaAfter)}</b></div><div><small>Ponto de pedido da casa</small><b class="num">${c.muC > 0 ? int(Math.ceil(c.ropC)) + ' un.' : '—'}</b></div><div><small>Comprar: p/ Full · p/ casa</small><b class="num">${int(c.buyFull)} · ${int(c.buyCasa)}</b></div></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">${chipOf(FULL_LABEL, c.stF)}${chipOf(CASA_LABEL, c.stC)}${c.needF > c.send ? '<span class="chip warn">a casa não tem unidades para cobrir o Full: comprar direto para o Full</span>' : ''}</div></div>`;
+    <div class="stats"><div><small>Flex (casa): saldo · venda/dia</small><b class="num">${int(x.sk.casa)} un. · ${nf2.format(c.muC)}</b></div><div><small>Flex dura (após o envio)</small><b class="num">${dl(c.dlC, c.casaAfter)}</b></div><div><small>Ponto de pedido do Flex</small><b class="num">${c.muC > 0 ? int(Math.ceil(c.ropC)) + ' un.' : '—'}</b></div><div><small>Comprar: p/ Full · p/ Flex</small><b class="num">${int(c.buyFull)} · ${int(c.buyCasa)}</b></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${chipOf(FULL_LABEL, c.stF)}${chipOf(CASA_LABEL, c.stC)}${c.needF > c.send ? '<span class="chip warn">o Flex não tem unidades sobrando para o Full: comprar direto para o Full</span>' : ''}</div></div>`;
 }
 
 /* ====================== Estatística de saídas ====================== */
@@ -232,6 +189,8 @@ function vEstatistica() {
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo do fornecedor (dias)<input type="number" min="1" max="120" class="small-in" value="${S.cfg.lead}" data-bind="cfg_lead"></label>
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Nível de serviço<select data-bind="cfg_service">${[90, 95, 98].map(v => `<option value="${v}" ${S.cfg.service === v ? 'selected' : ''}>${v}% (folga de segurança)</option>`).join('')}</select></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo p/ o Full receber (dias)<input type="number" min="1" max="90" class="small-in" value="${S.cfg.leadFull || 10}" data-bind="cfg_leadFull"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Manter no Full (dias)<input type="number" min="1" max="180" class="small-in" value="${S.cfg.coverFull || 21}" data-bind="cfg_coverFull"></label>
     <span class="hint" style="margin-left:auto;max-width:420px">A análise usa as saídas dos últimos ${st.W} dias${st.W < S.cfg.win ? ' (todo o histórico disponível)' : ''}. Produtos podem ter prazo e cobertura próprios no detalhe.</span></div></section>
   ${meetingView(st)}
   <div class="grid4">
@@ -244,10 +203,10 @@ function vEstatistica() {
   <div class="tw"><table><thead><tr><th>Produto</th><th title="Curva ABC (lucro) · XYZ (regularidade da demanda)">ABC·XYZ</th><th class="r">Saldo</th><th class="r" title="Média de unidades vendidas por dia na janela">Venda/dia</th><th class="r" title="Últimos 14 dias contra os 14 anteriores">Tendência</th><th class="r">Dura</th><th class="r" title="Estoque no qual é hora de pedir: demanda no prazo + folga de segurança">Ponto de pedido</th><th class="r">Sugestão</th><th class="r">Custo da compra</th><th>Situação</th></tr></thead><tbody>
   ${list.map(x => { const [lb, cl] = STAT_LABEL[x.status]; return `<tr class="pick ${sel && sel.p.id === x.p.id ? 'on' : ''}" data-act="spick" data-id="${x.p.id}"><td><b>${esc(x.p.name)}</b><div class="hint">prazo ${x.L} d · cobertura ${x.C} d</div></td>
     <td><span class="chip ${x.abc === 'A' ? 'good' : x.abc === 'B' ? 'acc' : ''}">${x.abc}</span> <span class="chip">${x.xyz}</span></td>
-    <td class="r ${x.sk.stock < 0 ? 'neg' : ''}">${int(x.sk.stock)}${x.sk.usesFull ? `<div class="hint">Full ${int(x.sk.full)} · casa ${int(x.sk.casa)}</div>` : ''}</td><td class="r">${nf2.format(x.mu)}${x.ch.muF > 0 || x.sk.usesFull ? `<div class="hint">Full ${nf2.format(x.ch.muF)} · casa ${nf2.format(x.ch.muC)}</div>` : ''}</td>
+    <td class="r ${x.sk.stock < 0 ? 'neg' : ''}">${int(x.sk.stock)}${x.sk.usesFull ? `<div class="hint">Full ${int(x.sk.full)} · Flex ${int(x.sk.casa)}</div>` : ''}</td><td class="r">${nf2.format(x.mu)}${x.ch.muF > 0 || x.sk.usesFull ? `<div class="hint">Full ${nf2.format(x.ch.muF)} · Flex ${nf2.format(x.ch.muC)}</div>` : ''}</td>
     <td class="r ${x.trend == null ? '' : x.trend >= 0 ? 'pos' : 'neg'}">${x.trend == null ? '—' : (x.trend >= 0 ? '+' : '') + nf0.format(x.trend * 100) + '%'}</td>
     <td class="r">${x.daysLeft == null ? '—' : x.sk.stock <= 0 ? '0 d' : int(x.daysLeft) + ' d'}${x.out && x.sk.stock > 0 ? `<div class="hint">até ${dbr(x.out)}</div>` : ''}</td>
-    <td class="r">${x.mu > 0 ? int(Math.ceil(x.rop)) : '—'}</td><td class="r"><b>${x.sugg ? int(x.sugg) + ' un.' : '—'}</b>${x.ch.on && (x.sugg || x.ch.send) ? `<div class="hint">${x.ch.send ? 'enviar ao Full ' + int(x.ch.send) + ' · ' : ''}${x.sugg ? 'p/ Full ' + int(x.ch.buyFull) + ' · p/ casa ' + int(x.ch.buyCasa) : ''}</div>` : ''}</td><td class="r">${x.sugg ? brl(x.cost) : '—'}</td>
+    <td class="r">${x.mu > 0 ? int(Math.ceil(x.rop)) : '—'}</td><td class="r"><b>${x.sugg ? int(x.sugg) + ' un.' : '—'}</b>${x.ch.on && (x.sugg || x.ch.send) ? `<div class="hint">${x.ch.send ? 'enviar ao Full ' + int(x.ch.send) + ' · ' : ''}${x.sugg ? 'p/ Full ' + int(x.ch.buyFull) + ' · p/ Flex ' + int(x.ch.buyCasa) : ''}</div>` : ''}</td><td class="r">${x.sugg ? brl(x.cost) : '—'}</td>
     <td><span class="chip ${cl}">${lb}</span></td></tr>`; }).join('')}
   </tbody></table></div>
   <div class="body"><p class="hint" style="margin:0">Como ler: <b>Ponto de pedido</b> = venda/dia × prazo + folga de segurança (z × desvio × √prazo). <b>Sugestão</b> = quanto comprar para cobrir prazo + ${S.cfg.cover} dias, descontado o saldo${list.some(x => x.p.every) ? ' (arredondada ao lote de recompra do produto)' : ''}. <b>ABC</b>: A gera 80% do lucro, B os 15% seguintes, C o resto. <b>XYZ</b>: X vende de forma estável, Y varia, Z é irregular (variação semanal).</p></div></section>`;
