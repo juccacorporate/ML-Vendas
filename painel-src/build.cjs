@@ -19,7 +19,7 @@ html = html.split('x.manual').join('x.okd');
 html = rep(html, 'S.tax', 'S.cfg.tax', true);
 html = rep(html, 'S.lossShip', 'S.cfg.lossShip', true);
 html = rep(html, '<th>OK</th></tr></thead>', '<th>OK</th><th></th></tr></thead>');
-html = rep(html, "</td>\n  </tr>`).join('');\n  const more=", "</td>\n    <td><button class=\"btn sm\" data-act=\"sale\" data-id=\"${x.id}\">Detalhes</button></td>\n  </tr>`).join('');\n  const more=");
+html = rep(html, "</td>\n  </tr>`).join('');\n  const more=", "</td>\n    <td><button class=\"btn sm\" data-act=\"sale\" data-id=\"${x.id}\" title=\"Memória de cálculo e ações (estornar, prejuízo extra)\">Ver</button></td>\n  </tr>`).join('');\n  const more=");
 html = rep(html, '<td colspan="2"></td></tr></tfoot>', '<td colspan="3"></td></tr></tfoot>');
 html = rep(html, 'function vVisao(){\n', 'function vVisao(){\n  if(!S.lines.length)return welcomeCard();\n');
 html = rep(html, '  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro', '  ${extraCards(A)}\n  ${adsCard(A,P,AD,showD)}\n  <div class="g21">\n    <section class="card"><header><h3>${ico(\'trend\')}Fluxo de lucro');
@@ -150,12 +150,17 @@ let out = path.join(dir, '..', 'public', 'painel', 'index.html');
 if (demoIdx > 0) {
   const XLSX = require(path.join(dir, '..', 'node_modules', 'xlsx'));
   const wb = XLSX.readFile(process.argv[demoIdx + 1]);
-  const m = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
-  const H = m[0], find = (n, f = 0) => H.findIndex((x, i) => i >= f && String(x).trim() === n);
-  const want = ['N.º de venda', 'Data de venda', 'Estado', 'Descrição do status', 'Unidades', 'Receita por produtos (BRL)', 'Receita por acréscimo no preço (pago pelo comprador)', 'Taxa de parcelamento equivalente ao acréscimo', 'Tarifa de venda e impostos (BRL)', 'Receita por envio (BRL)', 'Tarifas de envio (BRL)', 'Custo de envio com base nas medidas e peso declarados', 'Custo por diferenças nas medidas e no peso do pacote', 'Descontos e bônus', 'Cancelamentos e reembolsos (BRL)', 'Total (BRL)', 'SKU', '# de anúncio', 'Título do anúncio', 'Preço unitário de venda do anúncio (BRL)', 'Estado#UF', 'Forma de entrega', 'Venda por publicidade', 'Reclamação aberta'];
-  const idx = want.map(n => (n === 'Estado#UF' ? H.lastIndexOf('Estado') : find(n)));
-  if (idx.some(i => i < 0)) throw new Error('coluna ausente na planilha de exemplo');
-  raw = JSON.stringify({ header: want.map(n => (n === 'Estado#UF' ? 'Estado' : n)), rows: m.slice(1).filter(r => String(r[0]).trim()).map(r => idx.map(i => { const v = r[i]; return typeof v === 'string' ? v.trim() : v; })) });
+  const m0 = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  // o relatório do ML tem linhas de título antes do cabeçalho: procura a linha com "N.º de venda"
+  const nz = v => String(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const hr = m0.findIndex((r, i) => i < 15 && r.some(c => /^n.{0,3} de venda/.test(nz(c)))); if (hr < 0) throw new Error('cabeçalho "N.º de venda" não encontrado');
+  const m = m0.slice(hr), H = m[0].map(nz), find = n => H.findIndex(x => x === nz(n) || x.startsWith(nz(n)));
+  // só as colunas usadas pelo painel (nada de dados pessoais dos compradores)
+  const want = ['N.º de venda', 'Data de venda', 'Estado', 'Descrição do status', 'Unidades', 'Receita por produtos (BRL)', 'Receita por acréscimo no preço (pago pelo comprador)', 'Taxa de parcelamento equivalente ao acréscimo', 'Tarifa de venda e impostos (BRL)', 'Receita por envio (BRL)', 'Tarifas de envio (BRL)', 'Custo de envio com base nas medidas e peso declarados', 'Custo por diferenças nas medidas e no peso do pacote', 'Custo de envio por troca de produto', 'Descontos e bônus', 'Cancelamentos e reembolsos (BRL)', 'Total (BRL)', 'SKU', '# de anúncio', 'Título do anúncio', 'Preço unitário de venda do anúncio (BRL)', 'Estado#UF', 'Forma de entrega', 'Identificador do envio', 'Venda por publicidade', 'Reclamação aberta'];
+  const idx = want.map(n => (n === 'Estado#UF' ? H.lastIndexOf('estado') : find(n)));
+  const opt = ['Custo de envio com base nas medidas e peso declarados', 'Custo por diferenças nas medidas e no peso do pacote', 'Custo de envio por troca de produto', 'Identificador do envio', 'SKU'];
+  if (idx.some((i, k) => i < 0 && !opt.includes(want[k]))) throw new Error('coluna ausente na planilha de exemplo: ' + want.filter((n, k) => idx[k] < 0 && !opt.includes(n)).join(', '));
+  raw = JSON.stringify({ header: want.map(n => (n === 'Estado#UF' ? 'Estado' : n)), rows: m.slice(1).filter(r => String(r[0]).trim()).map(r => idx.map(i => { const v = i < 0 ? '' : r[i]; return typeof v === 'string' ? v.trim() : v; })) });
   seed = JSON.stringify(JSON.parse(rd('seed.json')));
   out = path.join(dir, 'demo.html');
 }
