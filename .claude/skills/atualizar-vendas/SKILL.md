@@ -1,11 +1,18 @@
 ---
 name: atualizar-vendas
-description: Atualiza as vendas do Painel ML a partir do Mercado Livre. Use quando o usuário pedir "atualiza o software", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "sincroniza as vendas do ML" ou parecido. Baixa o Excel de vendas na Central de vendedores (Chrome do usuário), importa no painel, lê o estoque do Full e concilia Full × vendas (estatística de reposição).
+description: Atualiza o Painel ML a partir do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os dois downloads e as duas importações: (1) Excel de vendas da Central de vendedores e (2) relatório de Liberações do Mercado Pago (dinheiro já na conta). Depois lê o estoque do Full e concilia Full × vendas.
 ---
 
 # Atualizar vendas do Mercado Livre no Painel ML
 
-O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de vendas e importar no painel. Peça confirmação só se algo fugir disso.
+O pedido do usuário ("atualiza o software", "atualiza a planilha de vendas") já autoriza baixar os relatórios e importá-los no painel. **Quem alimenta a planilha é você, pela automação: nada de pedir ao usuário para baixar ou subir arquivo.** Peça confirmação só se algo fugir disso.
+
+**Ordem fixa (os dois downloads sempre acontecem):**
+1. Excel de vendas (Mercado Livre) → importar no painel (passos 1 a 8 abaixo).
+2. Relatório de Liberações (Mercado Pago) → importar em Recebimentos (seção "Liberações").
+3. Estoque do Full (Mercado Livre) → conciliar (seção "Estoque do Full").
+4. Relatório final único, em português: vendas, dinheiro liberado, Full.
+Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3 min) logo depois de pedir o Excel de vendas e importe cada um quando ficar pronto, mas **sempre importe as vendas antes das liberações** (a ligação usa o ID do envio gravado na venda).
 
 ## Regras de segurança (não negociáveis)
 - Use o **Claude in Chrome** (`mcp__claude-in-chrome__*`), na sessão do usuário (conta de **colaborador**). Nunca entre na conta do sócio, nunca digite senha.
@@ -40,12 +47,16 @@ O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de ve
    - Compare com o arquivo lendo-o com `node_modules/xlsx` e o `parseMatrix` de `painel-src/base-v1.html`. Faça isso com um script no scratchpad, nunca no repo.
    - Venda que está no painel mas sumiu do relatório não é apagada pela importação: só avise.
 
-## Liberações do Mercado Pago (dinheiro já na conta): SEMPRE depois de importar as vendas
-Casa cada venda com o dinheiro liberado e a marca como recebida (lucro realizado).
-1. No Chrome abra `https://www.mercadopago.com.br/balance/reports/release/statements` (Relatórios › Liberações). Clique **Novo relatório › Uma vez**, escolha **Período personalizado** (máximo 90 dias; use blocos de 29/06 até hoje, ex. 29/06-26/09 e 27/09-hoje), formato **XLSX**, **Gerar relatório**. Demora 1 a 3 minutos (status "Em preparação"); recarregue a página até aparecer **Baixar**. Relatórios antigos que cobrem parte do período também servem (a importação é aditiva).
+## Liberações do Mercado Pago (dinheiro já na conta): SEMPRE, depois de importar as vendas
+Casa cada venda com o dinheiro liberado e a marca como recebida (lucro realizado). Faça em toda atualização, mesmo que o usuário só diga "atualiza as vendas".
+1. No Chrome abra `https://www.mercadopago.com.br/balance/reports/release/statements` (Relatórios › Liberações; a conta já está logada no Chrome do usuário, como no ML). A lista mostra os relatórios já gerados com botão **Baixar**.
+   - **Quais períodos:** o relatório aceita no máximo 90 dias e não inclui as últimas ~4 h. Cubra de 29/06 até hoje em blocos de até 90 dias (hoje: 29/06–26/09 e 27/09–hoje; depois acrescente blocos novos). Em atualizações seguintes, basta o **bloco recente**: do dia seguinte ao fim do último relatório já importado (ou dos últimos 30 dias, para pegar liberações novas e correções) até hoje. Importar de novo é seguro (aditivo).
+   - **Gerar:** **Novo relatório › Uma vez › Período personalizado**; no calendário, clique no dia inicial e depois no final (volte/avance de mês pelas setas; o layout sobe quando some o aviso de erro, então tire um screenshot antes de clicar); **Salvar período**; formato **XLSX**; **Gerar relatório**. Status "Em preparação"; recarregue a página a cada ~30 s até aparecer **Baixar**.
+   - **Baixar:** clique em **Baixar** da linha certa; o arquivo cai em Downloads como `reserve-release-<conta>-manual-AAAA-MM-DD-HHMMSS.xlsx`.
 2. Copie o .xlsx baixado (`reserve-release-...xlsx`) para a raiz do repo como `lib-tmp.xlsx` (gitignored) e suba em `#importar` › "Recebimentos" (input "Arraste o relatório de Liberações"). Apague a cópia no fim.
 3. Reporte a mensagem do painel: liberadas, devolvidas, canceladas no painel mas pagas, valor diferente, sem venda.
-Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda.
+Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda. Se a mensagem disser "sem venda no painel" para liberações recentes, reimporte o Excel de vendas e repita.
+4. Apague `lib-tmp.xlsx`. Feche a aba que você abriu.
 
 ## Como o sistema se interliga (explique assim se perguntarem)
 - Cada venda importada com envio **Full** (coluna "Forma de entrega") a partir da 1ª contagem do Full do produto baixa do **Full** (`soldViaFull` em sec-calc.js); as demais baixam do **Flex (casa)**. Canceladas não baixam.
@@ -74,4 +85,5 @@ Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda.
 - O botão não aparece ou o ML pede login: pare e avise. O usuário precisa estar logado na Central de vendedores no Chrome.
 - O arquivo demora mais de 5 minutos: avise. O ML também manda o arquivo para o e-mail da conta.
 - A extensão do Chrome não responde: peça ao usuário para abrir o Chrome com a extensão conectada.
+- Mercado Pago pede login: pare e avise (o usuário entra no Chrome; você nunca digita senha).
 - Futuro: se a API do ML for liberada (ver memória "ADS do ML pausado"), dá para trocar este fluxo por leitura direta de pedidos (`orders/search`) pelo Apps Script.
