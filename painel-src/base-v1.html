@@ -136,7 +136,9 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 .day{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
 .day>button{display:grid;grid-template-columns:minmax(150px,1.2fr) repeat(4,minmax(80px,1fr)) 24px;gap:10px;align-items:center;width:100%;text-align:left;padding:11px 14px;border:0;background:var(--surface)}
 .day>button:hover{background:var(--surface-2)}
-.day>button.ha{grid-template-columns:minmax(150px,1.2fr) repeat(4,minmax(80px,1fr)) minmax(130px,1.3fr) 24px}
+.day>button.ha{grid-template-columns:minmax(150px,1.2fr) repeat(6,minmax(80px,1fr)) 24px}
+.day>button.ha .fin{border-left:1px solid var(--line);padding-left:12px}
+.day>button.ha .fin b{font-size:1.08em}
 .day small{display:block;color:var(--fg-3);font-size:11px}
 .day .tw{border-top:1px solid var(--line)}
 .stack{display:flex;flex-direction:column;gap:10px}
@@ -162,7 +164,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
   .top{position:static}
   .search{min-width:0;flex:1 1 100%}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .day>button{grid-template-columns:1fr 1fr 24px}.day>button .hide-s{display:none}
+  .day>button,.day>button.ha{grid-template-columns:1fr 1fr 1fr 24px}.day>button .hide-s{display:none}
 }
 @media (max-width:520px){.grid4{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -627,7 +629,7 @@ function prodDays(arr,pid){
   const HA=hasAds(),pad=HA?adsByDay(range(),pid==='-'?'':pid):{};
   Object.keys(pad).forEach(k=>{if(!g[k])g[k]=[]});
   const dk=Object.keys(g).sort().reverse();
-  return `<div class="stack">${dk.map(k=>{const v=g[k],a=agg(v),ad=r2(pad[k]||0),ck=pid+'|'+k,op=!!S.ui.openP[ck]&&v.length;return `<div class="day"><button class="${HA?'ha':''}" data-act="pday" data-k="${ck}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro líquido do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div>${HA?`<div><small>ADS · lucro final</small><b class="num ${a.net-ad<0?'neg':'pos'}">${ad?brl(-ad)+' · ':''}${brl(r2(a.net-ad))}</b></div>`:''}<span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>${op?`<div>${salesTable(v,{noProd:true,key:'pd-'+ck,limit:200})}</div>`:''}</div>`}).join('')}</div>`;
+  return `<div class="stack">${dk.map(k=>{const v=g[k],a=agg(v),ad=r2(pad[k]||0),ck=pid+'|'+k,op=!!S.ui.openP[ck]&&v.length;return `<div class="day"><button class="${HA?'ha':''}" data-act="pday" data-k="${ck}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>${HA?'Lucro antes do ADS':'Lucro líquido do dia'}</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div>${HA?`<div><small>(−) ADS do dia</small><b class="num ${ad?'neg':''}">${ad?brl(-ad):'—'}</b></div><div class="fin"><small>(=) Lucro final</small><b class="num ${a.net-ad<0?'neg':'pos'}">${brl(r2(a.net-ad))}</b></div>`:''}<span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>${op?`<div>${salesTable(v,{noProd:true,key:'pd-'+ck,limit:200})}</div>`:''}</div>`}).join('')}</div>`;
 }
 function filteredSales(){
   const u=S.ui,r=range(),q=norm(u.q);
@@ -645,7 +647,7 @@ function vVendas(){
     <div class="pills">${[['todos','Todas'],['real','Realizadas'],['lib','Dinheiro liberado'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
     <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><select data-bind="venv"><option value="">Todas as formas de envio</option>${MODES.map(k=>`<option ${S.ui.venv===k?'selected':''}>${k}</option>`).join('')}</select></div></div>
   <div class="stats" style="grid-template-columns:repeat(${HA?7:5},minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg" title="Cancelamentos/devoluções + vendas com lucro negativo">${brl(-A.prej)}</b></div>${HA?`<div><small title="Gasto com ADS no período (e produto) selecionados; não muda com o filtro de status ou de envio">Gasto com ADS</small><b class="num neg">${brl(-vads)}</b></div><div><small>Lucro final (− ADS)</small><b class="num ${A.net-vads<0?'neg':'pos'}">${brl(r2(A.net-vads))}</b></div>`:''}</div>
-  <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),ad=r2(vpad[k]||0),op=!!openAll[k]&&v.length,pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button class="${HA?'ha':''}" data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div>${HA?`<div><small>ADS · lucro final</small><b class="num ${a.net-ad<0?'neg':'pos'}">${ad?brl(-ad)+' · ':''}${brl(r2(a.net-ad))}</b></div>`:''}<span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
+  <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),ad=r2(vpad[k]||0),op=!!openAll[k]&&v.length,pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button class="${HA?'ha':''}" data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>${HA?'Lucro antes do ADS':'Lucro do dia'}</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div>${HA?`<div><small>(−) ADS do dia</small><b class="num ${ad?'neg':''}">${ad?brl(-ad):'—'}</b></div><div class="fin"><small>(=) Lucro final</small><b class="num ${a.net-ad<0?'neg':'pos'}">${brl(r2(a.net-ad))}</b></div>`:''}<span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
       ${op?`<div>${pend?`<div class="body" style="padding:8px 14px"><button class="btn sm" data-act="okday" data-k="${k}">Marcar ${pend} venda(s) do dia como recebidas</button></div>`:''}${salesTable(v,{key:'dia-'+k,limit:200})}</div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;
 }
 
