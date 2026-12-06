@@ -61,6 +61,8 @@ function renderTop() {
   <a class="btn pri" href="#importar">${ico('up', 15)}Importar</a>`;
 }
 let lastRoute = null;
+// tabelas largas: encolhe para caber na tela (nunca esconde coluna atrás da barra de rolagem; abaixo de 72% volta a rolar)
+function fitTables(){document.querySelectorAll('.tw').forEach(w=>{const t=w.querySelector('table');if(!t)return;t.style.zoom='';const a=w.clientWidth,b=w.scrollWidth;if(a>0&&b>a+2)t.style.zoom=String(Math.max(.72,Math.floor(a/b*1000)/1000-.01))})}
 function render(keepScroll) {
   compute();
   S.ui.route = route();
@@ -73,7 +75,7 @@ function render(keepScroll) {
   $('#modal').innerHTML = modalHtml();
   if (S.ui.modal && S.ui.modal.type === 'manual') manualPreview();
   document.title = 'Painel ML · ' + ROUTES[S.ui.route][0];
-  drawCharts(); bindDrops();
+  drawCharts(); bindDrops(); fitTables();
   if (keepScroll || lastRoute === S.ui.route) window.scrollTo(0, sy); else window.scrollTo(0, 0);
   lastRoute = S.ui.route;
   if (aid && $('#' + aid) && aid !== 'q') { try { $('#' + aid).focus(); } catch (e) { /* ignora */ } }
@@ -516,7 +518,7 @@ document.addEventListener('input', e => {
   }
 });
 addEventListener('hashchange', () => { if (/^#acesso=/.test(location.hash)) { takeAccessLink(); location.reload(); return; } render(); });
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawCharts(); fitTables(); }, 120); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cacheSave(); if (pendingCount()) cloudFlush(); } });
 addEventListener('pagehide', () => cacheSave());
 addEventListener('beforeunload', e => { if (hasConn() && pendingCount()) { e.preventDefault(); e.returnValue = ''; } });

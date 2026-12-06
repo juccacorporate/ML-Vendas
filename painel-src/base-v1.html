@@ -598,9 +598,10 @@ function vProdutos(){
     <div class="tw"><table><thead><tr><th>Produto</th><th class="r">Vendas</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">CMV</th><th class="r">Imposto</th><th class="r">Realizado</th><th class="r">Previsto</th><th class="r">Perdas</th><th class="r">Lucro líq.</th>${HA?'<th class="r">ADS</th><th class="r">Lucro final</th><th class="r" title="ADS ÷ vendas que vieram dos anúncios">ACOS</th><th class="r" title="ADS ÷ faturamento total do produto">TACOS</th>':''}<th class="r">Margem</th><th class="r">% do lucro</th></tr></thead><tbody>
     ${rows.map(x=>`<tr class="pick ${sel===x.id?'on':''}" data-act="pick" data-id="${x.id}"><td><b>${esc(x.p?x.p.name:'Sem produto')}</b>${x.p&&x.p.cost<=0?' <span class="chip warn">sem custo</span>':''}<div class="hint">${x.p?x.p.listings.length+' anúncio(s)':''}</div></td><td class="r">${x.a.n}</td><td class="r">${int(x.a.units)}</td><td class="r">${brl(x.a.rev)}</td><td class="r neg">${brl(-x.a.fee)}</td><td class="r neg">${brl(-x.a.ship)}</td><td class="r">${brl(x.a.cmv)}</td><td class="r">${brl(x.a.tax)}</td><td class="r">${brl(x.a.real)}</td><td class="r">${brl(x.a.prev)}</td><td class="r neg">${x.a.loss?brl(-x.a.loss):'—'}</td><td class="r ${x.a.net<0?'neg':'pos'}">${HA?brl(x.a.net):'<b>'+brl(x.a.net)+'</b>'}</td>${HA?`<td class="r neg">${x.a.ads?brl(-x.a.ads):'—'}</td><td class="r ${x.a.final<0?'neg':'pos'}"><b>${brl(x.a.final)}</b></td><td class="r">${pc(x.a.acos)}</td><td class="r">${x.a.ads?pc(x.a.tacos):'—'}</td>`:''}<td class="r">${pc(mrg==='custo'?x.a.mc:x.a.mv)}</td><td class="r">${pc(x.a.final/tot)}</td></tr>`).join('')}
     </tbody></table></div></section></div>
-    <section class="card"><header><h3>${ico('box')}Lucro por forma de envio</h3><span class="hint">${periodLabel()} · Full, Flex, Agência (Correios/pontos de envio), Coleta</span></header>${modeTable(cur)||'<div class="empty">Sem vendas no período.</div>'}</section>`;
-  if(!rows.length)return o+'<div class="empty">Sem vendas no período.</div>';
-  if(!sel){return o+`<div class="alert ok">${ico('search')}<div>Clique em um produto para abrir o <b>Raio-X</b>: venda por venda, com todas as contas.</div></div>`}
+    `;
+  const envCard=`<section class="card"><header><h3>${ico('box')}Lucro por forma de envio</h3><span class="hint">${periodLabel()} · Full, Flex, Agência (Correios/pontos de envio), Coleta</span></header>${modeTable(cur)||'<div class="empty">Sem vendas no período.</div>'}</section>`;
+  if(!rows.length)return o+'<div class="empty">Sem vendas no período.</div>'+envCard;
+  if(!sel){return o+`<div class="alert ok">${ico('search')}<div>Clique em um produto para abrir o <b>Raio-X</b>: venda por venda, com todas as contas.</div></div>`+envCard}
   const x=rows.find(z=>z.id===sel),p=x.p,a=x.a;
   // série diária de lucro do produto
   const ser={};x.arr.forEach(v=>{const s=ser[v.day]=ser[v.day]||{a:0,b:0,c:0,u:0,n:0};if(v.bucket==='real')s.a+=v.profit;else if(v.bucket==='prev')s.b+=v.profit;else s.c-=v.profit;s.u+=v.refunded?0:v.units;s.n++});
@@ -620,7 +621,7 @@ function vProdutos(){
     ${lr.length>1||(HA&&a.ads)?`<div class="tw"><table><thead><tr><th>Anúncio</th><th>Título</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Lucro líq.</th>${HA?'<th class="r">ADS</th><th class="r">Lucro final</th>':''}</tr></thead><tbody>${lr.map(l=>`<tr><td class="mono">${esc(l.k)}</td><td><div class="trunc" title="${esc(l.t)}">${esc(l.t)}</div></td><td class="r">${int(l.a.units)}</td><td class="r">${brl(l.a.rev)}</td><td class="r">${brl(l.a.net)}</td>${HA?`<td class="r neg">${l.ad?brl(-l.ad):'—'}</td><td class="r ${l.a.net-l.ad<0?'neg':'pos'}"><b>${brl(r2(l.a.net-l.ad))}</b></td>`:''}</tr>`).join('')}</tbody></table>${HA&&a.ads-sum(lr,l=>l.ad)>0.005?`<p class="hint" style="margin:6px 0 0">Mais ${brl(a.ads-sum(lr,l=>l.ad))} de ADS do produto sem venda por anúncio no período (custo da fatura sem dia de venda).</p>`:''}</div>`:''}
     <div><h4 style="margin:6px 0 8px;font-size:13px">Por forma de envio</h4>${modeTable(x.arr)}</div>
     <div><h4 style="margin:6px 0 8px;font-size:13px">Vendas por dia <span class="hint">(clique no dia para ver venda por venda · passe o mouse no lucro para ver a memória de cálculo)</span></h4>${prodDays(x.arr,sel)}</div></div></section>`;
-  return o;
+  return o+envCard;
 }
 
 function prodDays(arr,pid){
@@ -769,7 +770,7 @@ function render(keepScroll){
   renderSide();renderTop();
   $('#page').innerHTML=ROUTES[S.ui.route][2]();
   document.title='Painel ML · '+ROUTES[S.ui.route][0];
-  drawCharts();bindDrops();
+  drawCharts();bindDrops();fitTables();
   if(keepScroll||lastRoute===S.ui.route)window.scrollTo(0,sy);else window.scrollTo(0,0);
   lastRoute=S.ui.route;
 }
@@ -864,7 +865,7 @@ document.addEventListener('input',e=>{
   if(t.dataset&&t.dataset.bind==='q'){S.ui.q=t.value;clearTimeout(window.__qt);window.__qt=setTimeout(()=>{const pos=t.selectionStart;save();render(true);const n=$('#q');if(n){n.focus();n.setSelectionRange(pos,pos)}},220)}
 });
 addEventListener('hashchange',()=>render());
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(drawCharts,120)});
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{drawCharts();fitTables()},120)});
 try{const th=localStorage.getItem('pml.theme');if(th)document.documentElement.setAttribute('data-theme',th)}catch(e){}
 render();
 </script>
