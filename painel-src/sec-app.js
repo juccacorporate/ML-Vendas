@@ -187,6 +187,9 @@ async function onAdsFee(file) {
       if (!ks.length || tr <= 0) { sem += cost[d]; items.push([d + '|grp:fatura', { id: d + '|grp:fatura', day: d, lid: '', cost: cost[d], clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp: 'fatura', grp: 'fatura' }]); return; }
       ks.forEach(k => { const c = r2(cost[d] * by[k].rev / tr); items.push([d + '|' + k, { id: d + '|' + k, day: d, lid: k, cost: c, clicks: 0, prints: 0, damt: r2(by[k].rev), iamt: 0, dun: by[k].un, iun: 0, camp: 'fatura', grp: '' }]); });
     });
+    // reimportar muda a divisão: linhas da fatura desses dias que não existem mais viram custo 0 (nunca apaga)
+    const novas = new Set(items.map(([id]) => id));
+    (S.ads || []).forEach(a => { if (!a.clicks && !a.prints && cost[a.day] != null && !novas.has(a.day + '|' + (a.lid || 'grp:fatura')) && (a.cost || a.damt)) items.push([a.day + '|' + (a.lid || 'grp:fatura'), { id: a.day + '|' + (a.lid || 'grp:fatura'), day: a.day, lid: a.lid || '', cost: 0, clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp: 'fatura', grp: a.grp || '' }]); });
     const keep = new Map((S.ads || []).map(a => [a.day + '|' + (a.lid || 'grp:fatura'), a]));
     items.forEach(([id, row]) => { keep.set(row.day + '|' + (row.lid || 'grp:fatura'), rowToAds(row)); });
     S.ads = [...keep.values()];
