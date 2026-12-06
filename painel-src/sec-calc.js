@@ -188,6 +188,7 @@ function adsAgg(r, pid) {
 }
 // custo de ADS por dia (opcionalmente de um produto) e por produto, no período
 function adsByDay(r, pid) { const m = {}; ADS.forEach(a => { if (a.day >= r[0] && a.day <= r[1] && (pid === undefined || a.pid === pid)) m[a.day] = (m[a.day] || 0) + a.cost; }); return m; }
+function adsByLid(r, pid) { const m = {}; ADS.forEach(a => { if (a.day >= r[0] && a.day <= r[1] && (pid === undefined || a.pid === pid)) { const k = a.lid || ''; m[k] = (m[k] || 0) + a.cost; } }); return m; }
 function adsByPid(r) { const m = {}; ADS.forEach(a => { if (a.day >= r[0] && a.day <= r[1]) { const k = a.pid || '-'; m[k] = (m[k] || 0) + a.cost; } }); return m; }
 // soma o ADS ao resumo de vendas: lucro final, ACOS e TACOS (custo de ADS ÷ faturamento total)
 function withAds(a, ad) {
