@@ -87,3 +87,6 @@ Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda. Se a 
 - A extensão do Chrome não responde: peça ao usuário para abrir o Chrome com a extensão conectada.
 - Mercado Pago pede login: pare e avise (o usuário entra no Chrome; você nunca digita senha).
 - Futuro: se a API do ML for liberada (ver memória "ADS do ML pausado"), dá para trocar este fluxo por leitura direta de pedidos (`orders/search`) pelo Apps Script.
+
+## Passo extra: ADS pela fatura
+Depois das vendas e das liberações: baixar em Faturamento › fatura › Relatórios o relatório de faturamento (XLSX, últimos 60 dias) e importar no card "Custo de publicidade (ADS)" da tela Planilha. Copiar o arquivo para a raiz do repo e apagar depois.
