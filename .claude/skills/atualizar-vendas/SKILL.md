@@ -1,18 +1,21 @@
 ---
 name: atualizar-vendas
-description: Atualiza o Painel ML a partir do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os dois downloads e as duas importações: (1) Excel de vendas da Central de vendedores e (2) relatório de Liberações do Mercado Pago (dinheiro já na conta). Depois lê o estoque do Full e concilia Full × vendas.
+description: Atualiza o Painel ML de uma vez com tudo que vem do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza tudo", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "atualiza o ADS", "atualiza as liberações / entrada de dinheiro", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os três downloads e as três importações, nesta ordem: (1) Excel de vendas da Central de vendedores, (2) relatório de Liberações do Mercado Pago (dinheiro já na conta) e (3) relatório "Faturamento do Mercado Livre" da fatura (custo de ADS por dia). Depois lê o estoque do Full, concilia Full × vendas e entrega um relatório único.
 ---
 
-# Atualizar vendas do Mercado Livre no Painel ML
+# Atualizar o Painel ML: vendas, entrada de dinheiro e ADS
 
 O pedido do usuário ("atualiza o software", "atualiza a planilha de vendas") já autoriza baixar os relatórios e importá-los no painel. **Quem alimenta a planilha é você, pela automação: nada de pedir ao usuário para baixar ou subir arquivo.** Peça confirmação só se algo fugir disso.
 
-**Ordem fixa (os dois downloads sempre acontecem):**
+**Ordem fixa (os três downloads sempre acontecem, mesmo que o usuário cite só um deles):**
 1. Excel de vendas (Mercado Livre) → importar no painel (passos 1 a 8 abaixo).
 2. Relatório de Liberações (Mercado Pago) → importar em Recebimentos (seção "Liberações").
-3. Estoque do Full (Mercado Livre) → conciliar (seção "Estoque do Full").
-4. Relatório final único, em português: vendas, dinheiro liberado, Full.
-Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3 min) logo depois de pedir o Excel de vendas e importe cada um quando ficar pronto, mas **sempre importe as vendas antes das liberações** (a ligação usa o ID do envio gravado na venda).
+3. Relatório "Faturamento do Mercado Livre" (fatura) → importar em "Custo de publicidade (ADS)" (seção "ADS pela fatura").
+4. Estoque do Full (Mercado Livre) → conciliar (seção "Estoque do Full").
+5. Relatório final único, em português (seção "Relatório final").
+Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3 min) logo depois de pedir o Excel de vendas e baixe as faturas enquanto espera; importe cada um quando ficar pronto, mas **sempre importe as vendas primeiro**: as liberações ligam pelo ID do envio gravado na venda e o ADS é repartido entre as vendas por publicidade de cada dia.
+
+Todas as importações são seguras para repetir: vendas e liberações só acrescentam/atualizam, e reimportar a fatura só recalcula os mesmos dias (nunca duplica).
 
 ## Regras de segurança (não negociáveis)
 - Use o **Claude in Chrome** (`mcp__claude-in-chrome__*`), na sessão do usuário (conta de **colaborador**). Nunca entre na conta do sócio, nunca digite senha.
@@ -21,7 +24,7 @@ Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3
 - Se o painel pedir a senha do portal, peça ao usuário para entrar. Não digite a senha.
 
 ## Passo a passo
-1. **Carregue as ferramentas** do Chrome numa única ToolSearch: `tabs_context_mcp, tabs_create_mcp, navigate, computer, find, read_page, file_upload, browser_batch, tabs_close_mcp`. Chame `tabs_context_mcp` com `createIfEmpty: true`.
+1. **Carregue as ferramentas** do Chrome numa única ToolSearch: `tabs_context_mcp, tabs_create_mcp, navigate, computer, find, read_page, get_page_text, javascript_tool, file_upload, browser_batch, tabs_close_mcp`. Chame `tabs_context_mcp` com `createIfEmpty: true`.
 2. **Abra a lista de vendas.** O período vai na URL, de 29/06/2026 (início da operação) até hoje (`AAAA-MM-DD`):
    `https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=&subFilters=&search=&limit=50&offset=0&startPeriod=WITH_DATE_CLOSED_CUSTOM&toCurrent=<HOJE>&fromCurrent=2026-06-29`
    Anote o total de vendas mostrado na tela, por exemplo "2.474 vendas".
@@ -58,6 +61,15 @@ Casa cada venda com o dinheiro liberado e a marca como recebida (lucro realizado
 Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda. Se a mensagem disser "sem venda no painel" para liberações recentes, reimporte o Excel de vendas e repita.
 4. Apague `lib-tmp.xlsx`. Feche a aba que você abriu.
 
+## ADS pela fatura: SEMPRE, depois das vendas (custo de publicidade por dia)
+O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads. O painel soma por dia (cancelamentos de tarifa subtraem) e reparte o custo do dia entre os anúncios que venderam por publicidade naquele dia, proporcional à receita (estimativa por anúncio; o total do dia é exato). A API de ADS está pausada (memória "ADS do ML pausado"); o relatório da campanha no Mercado Ads não abre para a conta de colaborador, então este é o caminho.
+1. **Quais faturas:** a fatura fecha no dia **15** de cada mês e cobre do dia 16 do mês anterior ao dia 15. Baixe as que cobrem os **últimos 60 dias**: em geral a fatura **aberta** (do mês corrente, fecha dia 15 do próximo mês se hoje > 15) e as duas anteriores. Se a do mês ainda não fechou, ela traz os dias até ontem e é atualizada depois: reimportar resolve.
+2. **Abrir:** `https://vendedores.mercadolivre.com.br/billing/detail/AAAAMMDD?fromSummary=true`, com AAAAMMDD = data de fechamento (dia 15 do mês da fatura; ex.: `20261215` = fatura de dezembro, dias 16/11 a 15/12). Se a URL não abrir, vá por Faturamento › Minhas faturas e clique na fatura.
+3. **Baixar:** aba **Relatórios** → botão **Baixar** ao lado de "Faturamento do Mercado Livre". Cai em Downloads como `Relatorio_Faturamento_MercadoLivre_<Mes>AAAA.xlsx` (só o mais novo de cada mês interessa).
+4. **Importar:** copie cada arquivo para a raiz do repo como `fat-tmp-1.xlsx`, `fat-tmp-2.xlsx`… (gitignored). Em `#importar`, card **"Custo de publicidade (ADS)"**, faça `file_upload` no input "Arraste o relatório Faturamento do Mercado Livre" (`#f4`), **um arquivo por vez**. A página redesenha após cada importação: faça `find` de novo antes do próximo upload.
+5. **Conferir** (via `javascript_tool`): `S.ui.msg4` (dias, período, total, ACOS), `S.ads.length` e `Object.keys(Cloud.queue).length` até chegar a 0 (= salvo na planilha). Se a mensagem disser "custo sem anúncio", são dias com ADS sem venda por publicidade (normal, entra no total).
+6. Apague os `fat-tmp-*.xlsx`.
+
 ## Como o sistema se interliga (explique assim se perguntarem)
 - Cada venda importada com envio **Full** (coluna "Forma de entrega") a partir da 1ª contagem do Full do produto baixa do **Full** (`soldViaFull` em sec-calc.js); as demais baixam do **Flex (casa)**. Canceladas não baixam.
 - A Estatística usa o ritmo de cada canal (`channelPlan`: vendas Full/dia → quanto o Full dura, quando enviar ao Full e quanto comprar). Então importar as vendas já atualiza Full, ritmo e reposição sozinho.
@@ -88,5 +100,10 @@ Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda. Se a 
 - Mercado Pago pede login: pare e avise (o usuário entra no Chrome; você nunca digita senha).
 - Futuro: se a API do ML for liberada (ver memória "ADS do ML pausado"), dá para trocar este fluxo por leitura direta de pedidos (`orders/search`) pelo Apps Script.
 
-## Passo extra: ADS pela fatura
-Depois das vendas e das liberações: baixar em Faturamento › fatura › Relatórios o relatório de faturamento (XLSX, últimos 60 dias) e importar no card "Custo de publicidade (ADS)" da tela Planilha. Copiar o arquivo para a raiz do repo e apagar depois.
+## Relatório final (um só, em português)
+- **Vendas:** período, linhas lidas, novas, atualizadas, iguais; total no ML × painel (pacotes viram N linhas).
+- **Entrada de dinheiro:** liberadas agora, já estavam, devolvidas, canceladas no painel mas pagas, valor diferente, sem venda; período do relatório.
+- **ADS:** dias importados (de–até), total gasto, ACOS, e o que ainda falta (dias depois do último fechamento que só entram quando a fatura atualizar).
+- **Full:** tabela da conciliação.
+- **Números do painel nos últimos 30 dias** (Visão geral): faturamento, lucro líquido, ADS, lucro final (− ADS), TACOS.
+- O que não deu para fazer e por quê (login pedido, relatório demorando etc.).
