@@ -28,7 +28,7 @@ var VERSION = 4;
 var STRICT = { Produtos: 1, Movimentos: 1 }; // tabelas em que atualizar sem _base é recusado
 
 var TABLES = {
-  Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],
+  Vendas: ['id', 'day', 'ts', 'st', 'units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'sku', 'lid', 'title', 'price', 'uf', 'env', 'ship', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra', 'lossReason', 'note', 'updatedAt'],
   Produtos: ['id', 'key', 'name', 'cost', 'stock', 'min', 'every', 'lead', 'cover', 'listings', 'archived', 'updatedAt'],
   Movimentos: ['id', 'pid', 'date', 'type', 'qty', 'cost', 'note', 'updatedAt'],
   Confirmacoes: ['id', 'kind', 'at'],
@@ -38,7 +38,7 @@ var TABLES = {
   Ads: ['id', 'day', 'lid', 'cost', 'clicks', 'prints', 'damt', 'iamt', 'dun', 'iun', 'camp', 'grp', 'updatedAt']
 };
 var KEYS = { Vendas: 'id', Produtos: 'id', Movimentos: 'id', Confirmacoes: 'id', Config: 'key', Importacoes: 'at', Ads: 'id' };
-var TEXT_COLS = { id: 1, day: 1, ts: 1, st: 1, sku: 1, lid: 1, title: 1, uf: 1, env: 1, key: 1, name: 1, listings: 1, date: 1, type: 1, note: 1, pid: 1, kind: 1, at: 1, file: 1, value: 1, lossReason: 1, updatedAt: 1, camp: 1, grp: 1 };
+var TEXT_COLS = { id: 1, day: 1, ts: 1, st: 1, sku: 1, lid: 1, title: 1, uf: 1, env: 1, ship: 1, key: 1, name: 1, listings: 1, date: 1, type: 1, note: 1, pid: 1, kind: 1, at: 1, file: 1, value: 1, lossReason: 1, updatedAt: 1, camp: 1, grp: 1 };
 var MAX_OPS = 60;
 
 function doGet(e) {

@@ -40,6 +40,13 @@ O pedido do usuário ("me atualiza as vendas") já autoriza baixar o Excel de ve
    - Compare com o arquivo lendo-o com `node_modules/xlsx` e o `parseMatrix` de `painel-src/base-v1.html`. Faça isso com um script no scratchpad, nunca no repo.
    - Venda que está no painel mas sumiu do relatório não é apagada pela importação: só avise.
 
+## Liberações do Mercado Pago (dinheiro já na conta): SEMPRE depois de importar as vendas
+Casa cada venda com o dinheiro liberado e a marca como recebida (lucro realizado).
+1. No Chrome abra `https://www.mercadopago.com.br/balance/reports/release/statements` (Relatórios › Liberações). Clique **Novo relatório › Uma vez**, escolha **Período personalizado** (máximo 90 dias; use blocos de 29/06 até hoje, ex. 29/06-26/09 e 27/09-hoje), formato **XLSX**, **Gerar relatório**. Demora 1 a 3 minutos (status "Em preparação"); recarregue a página até aparecer **Baixar**. Relatórios antigos que cobrem parte do período também servem (a importação é aditiva).
+2. Copie o .xlsx baixado (`reserve-release-...xlsx`) para a raiz do repo como `lib-tmp.xlsx` (gitignored) e suba em `#importar` › "Recebimentos" (input "Arraste o relatório de Liberações"). Apague a cópia no fim.
+3. Reporte a mensagem do painel: liberadas, devolvidas, canceladas no painel mas pagas, valor diferente, sem venda.
+Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda.
+
 ## Como o sistema se interliga (explique assim se perguntarem)
 - Cada venda importada com envio **Full** (coluna "Forma de entrega") a partir da 1ª contagem do Full do produto baixa do **Full** (`soldViaFull` em sec-calc.js); as demais baixam do **Flex (casa)**. Canceladas não baixam.
 - A Estatística usa o ritmo de cada canal (`channelPlan`: vendas Full/dia → quanto o Full dura, quando enviar ao Full e quanto comprar). Então importar as vendas já atualiza Full, ritmo e reposição sozinho.
