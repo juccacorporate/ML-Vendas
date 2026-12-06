@@ -120,7 +120,7 @@ function parseRelease(m) {
     const key = env || ped, d = norm(r[c.desc]);
     const g = G[key] || (G[key] = { key, env, ped, pac, pays: 0, rel: '', net: 0 });
     if (d === 'pagamento' || d === 'frete' || d === 'devolucao de dinheiro' || d === 'mediacao') g.net += num(r[c.cr]) - num(r[c.db]);
-    if (d === 'pagamento' && num(r[c.cr]) > 0) { g.pays++; const dt = String(r[c.rel] || '').slice(0, 10); if (dt > g.rel) g.rel = dt; }
+    if (d === 'pagamento' && num(r[c.cr]) > 0) { g.pays++; const pd = parseDate(r[c.rel]), dt = pd ? pd.day : ''; if (dt > g.rel) g.rel = dt; }
   }
   return Object.values(G);
 }
@@ -231,6 +231,53 @@ function bindDrops() {
     ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
     dz.addEventListener('drop', e => { const f0 = e.dataTransfer && e.dataTransfer.files[0]; if (f0) fn(f0); });
   });
+}
+
+/* ====================== exportar para Excel ====================== */
+// planilha .xlsx com números de verdade (somáveis no Excel), datas dd/mm/aaaa e colunas com largura ajustada
+function xlsxSheet(head, rows) {
+  const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
+  ws['!cols'] = head.map((h, i) => ({ wch: Math.min(48, Math.max(String(h).length, ...rows.slice(0, 400).map(r => String(r[i] == null ? '' : r[i]).length)) + 2) }));
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: head.length - 1 } }) };
+  // formato de número: colunas em R$ com 2 casas e milhar; margens/ACOS/TACOS em porcentagem
+  head.forEach((h, c) => {
+    const z = /\(R\$\)/.test(h) ? '#,##0.00' : /margem|acos|tacos|%/i.test(h) ? '0.0%' : '';
+    if (!z) return;
+    for (let r = 1; r <= rows.length; r++) { const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && cell.t === 'n') cell.z = z; }
+  });
+  return ws;
+}
+function xlsxSave(name, sheets) {
+  if (typeof XLSX === 'undefined') { alert_('A biblioteca de Excel não carregou. Verifique a conexão e recarregue a página.'); return; }
+  const wb = XLSX.utils.book_new(); sheets.forEach(([nm, ws]) => XLSX.utils.book_append_sheet(wb, ws, nm));
+  XLSX.writeFile(wb, name, { compression: true });
+}
+const sitText = x => x.bucket === 'ign' ? 'Ignorada (sem produto)' : x.bucket === 'perda' ? 'Cancelada/devolvida' : x.bucket === 'real' ? (x.isRecv ? 'Dinheiro liberado' : x.okd ? 'Concluída (OK)' : 'Concluída (30 dias)') : 'Prevista';
+const fileTag = () => { const r = range(); return r[0] === r[1] ? r[0] : r[0] + '_a_' + r[1]; };
+const pct4 = v => (v == null || !isFinite(v) ? '' : Math.round(v * 10000) / 10000);
+function exportVendas() {
+  const arr = filteredSales().slice().sort((a, b) => (a.day + (a.ts || '')).localeCompare(b.day + (b.ts || '')));
+  const head = ['Data', 'Hora', 'N.º de venda', 'Produto', 'Anúncio', 'Título do anúncio', 'Forma de envio', 'Unidades', 'Receita (R$)', 'Tarifa ML (R$)', 'Frete líquido (R$)', 'Outros (R$)', 'Total do ML (R$)', 'Frete Flex a pagar (R$)', 'CMV (R$)', 'Imposto (R$)', 'Lucro (R$)', 'Margem s/ custo', 'Margem s/ venda', 'Situação', 'Libera em', 'Status no ML', 'Venda por publicidade', 'Atenção'];
+  const rows = arr.map(x => [dbry(x.day), x.ts || '', x.id, x.pname, x.lid, x.title, x.modo, x.units, r2(x.rev), r2(-x.fee), r2(-(x.shp - x.shr)), r2(x.outros), r2(x.tot), x.flexPay ? r2(-x.flexPay) : 0, x.refunded ? 0 : r2(-x.cmv), x.refunded ? 0 : r2(-x.tax), r2(x.profit), x.refunded ? '' : pct4(x.mc), x.refunded ? '' : pct4(x.mv), sitText(x), dbry(x.rel), x.st, x.ads ? 'Sim' : 'Não', x.risk ? 'Sim' : '']);
+  // resumo por dia, com o ADS do dia (mesma conta do Histórico)
+  const HA = hasAds(), pad = HA ? adsByDay(range(), S.ui.vprod || undefined) : {}, g = {};
+  arr.forEach(x => { (g[x.day] = g[x.day] || []).push(x); });
+  if (HA && S.ui.vstatus === 'todos' && !S.ui.venv && !S.ui.q) Object.keys(pad).forEach(k => { if (!g[k]) g[k] = []; });
+  const dh = ['Data', 'Dia', 'Vendas', 'Unidades', 'Faturamento (R$)', 'Lucro antes do ADS (R$)'].concat(HA ? ['ADS do dia (R$)', 'ADS % do faturamento', 'ADS % do lucro', 'Lucro final (R$)'] : []).concat(['Prejuízos (R$)']);
+  const drows = Object.keys(g).sort().map(k => { const a = agg(g[k]), ad = r2(pad[k] || 0); return [dbry(k), wd(k), a.n, a.units, r2(a.rev), r2(a.net)].concat(HA ? [r2(-ad), a.rev > 0 ? pct4(ad / a.rev) : '', a.net > 0 ? pct4(ad / a.net) : '', r2(a.net - ad)] : []).concat([r2(-a.prej)]); });
+  const A = agg(arr), ad = r2(sum(Object.keys(g), k => pad[k] || 0));
+  drows.push(['Total', '', A.n, A.units, r2(A.rev), r2(A.net)].concat(HA ? [r2(-ad), A.rev > 0 ? pct4(ad / A.rev) : '', A.net > 0 ? pct4(ad / A.net) : '', r2(A.net - ad)] : []).concat([r2(-A.prej)]));
+  xlsxSave('vendas_' + fileTag() + '.xlsx', [['Vendas', xlsxSheet(head, rows)], ['Por dia', xlsxSheet(dh, drows)]]);
+  alert_(int(rows.length) + ' venda(s) exportada(s).');
+}
+function exportProdutos() {
+  const r = range(), pm = {}, HA = hasAds(), apid = HA ? adsByPid(r) : {};
+  E.filter(x => inR(x, r)).forEach(x => { const k = x.pid || '-'; (pm[k] = pm[k] || []).push(x); });
+  Object.keys(apid).forEach(k => { if (!pm[k]) pm[k] = []; });
+  const head = ['Produto', 'Anúncios', 'Vendas', 'Unidades', 'Faturamento (R$)', 'Tarifa ML (R$)', 'Frete líquido (R$)', 'CMV (R$)', 'Imposto (R$)', 'Lucro realizado (R$)', 'Lucro previsto (R$)', 'Perdas (R$)', 'Lucro líquido (R$)'].concat(HA ? ['ADS (R$)', 'Lucro final (R$)', 'ACOS', 'TACOS'] : []).concat(['Margem s/ custo', 'Margem s/ venda', 'Lucro por unidade (R$)', 'Custo unitário (R$)']);
+  const rows = Object.entries(pm).map(([k, v]) => { const p = PBY[k], a = withAds(agg(v), HA ? adsAgg(r, k === '-' ? '' : k) : null); return { a, row: [p ? p.name : 'Sem produto', p ? p.listings.join(' ') : '', a.n, a.units, r2(a.rev), r2(-a.fee), r2(-a.ship), r2(-a.cmv), r2(-a.tax), r2(a.real), r2(a.prev), r2(-a.loss), r2(a.net)].concat(HA ? [r2(-a.ads), r2(a.final), pct4(a.acos), a.ads ? pct4(a.tacos) : ''] : []).concat([pct4(a.mc), pct4(a.mv), a.units ? r2(a.net / a.units) : '', p ? p.cost : '']) }; })
+    .sort((x, y) => y.a.final - x.a.final).map(x => x.row);
+  xlsxSave('lucro-por-produto_' + fileTag() + '.xlsx', [['Lucro por produto', xlsxSheet(head, rows)]]);
 }
 
 /* ====================== ações ====================== */
@@ -414,6 +461,8 @@ async function act(a, t) {
     }
     case 'mldisc': await mlCall({ action: 'mlDisconnect' }, 'Mercado Livre desconectado. Os custos de ADS já sincronizados continuam na planilha.'); return;
     case 'reload': location.reload(); return;
+    case 'xlsvendas': exportVendas(); return;
+    case 'xlsprod': exportProdutos(); return;
     case 'copyscript': copyText(scriptWithToken(), $('#gs')); return;
     default: return;
   }

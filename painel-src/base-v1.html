@@ -109,6 +109,9 @@ tbody tr:hover td{background:color-mix(in srgb,var(--surface-2) 55%,transparent)
 td.r,th.r{font-variant-numeric:tabular-nums;white-space:nowrap}
 tfoot td{font-weight:620;border-bottom:0;background:var(--surface-2)}
 .trunc{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.sales th,table.sales td{padding-left:7px;padding-right:7px}
+table.sales .trunc{max-width:190px}
+table.sales .mono{font-size:11px}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg-2)}
 tr.loss td{background:var(--bad-bg)}
 tr.pick{cursor:pointer}
@@ -263,7 +266,7 @@ function parseMatrix(m){
   const ix=(n)=>H.findIndex(x=>x===n||x.startsWith(n));
   const c={id:ix('n.'),data:ix('data de venda'),st:H.indexOf('estado'),desc:ix('descricao do status'),un:H.indexOf('unidades'),
     rev:ix('receita por produtos'),sur:ix('receita por acrescimo'),inst:ix('taxa de parcelamento'),fee:ix('tarifa de venda'),
-    shr:ix('receita por envio'),shf:ix('tarifas de envio'),sh2:ix('custo de envio com base'),sh3:ix('custo por diferencas'),
+    shr:ix('receita por envio'),shf:ix('tarifas de envio'),sh2:ix('custo de envio com base'),sh3:ix('custo por diferencas'),sh4:ix('custo de envio por troca'),
     disc:ix('descontos e bonus'),ref:ix('cancelamentos e reembolsos'),tot:ix('total (brl)'),sku:H.indexOf('sku'),lid:ix('# de anuncio'),
     tit:ix('titulo do anuncio'),pr:ix('preco unitario'),uf:H.lastIndexOf('estado'),env:ix('forma de entrega'),ship:ix('identificador do envio'),ads:ix('venda por publicidade'),clm:ix('reclamacao aberta')};
   c.id=H.findIndex(x=>/^n.{0,3} de venda/.test(x));
@@ -276,23 +279,28 @@ function parseMatrix(m){
     if(id.length<8)continue;
     const dt=parseDate(g(r,'data'));if(!dt)continue;
     raw.push({id,day:dt.day,ts:dt.ts,st:String(g(r,'st')||'').trim(),units:num(g(r,'un')),rev:num(g(r,'rev')),sur:num(g(r,'sur')),inst:num(g(r,'inst')),
-      fee:Math.abs(num(g(r,'fee'))),shr:Math.abs(num(g(r,'shr'))),shf:Math.abs(num(g(r,'shf')))+Math.abs(num(g(r,'sh2')))+Math.abs(num(g(r,'sh3'))),
+      fee:Math.abs(num(g(r,'fee'))),shr:Math.abs(num(g(r,'shr'))),shf:Math.abs(num(g(r,'shf')))+Math.abs(num(g(r,'sh2')))+Math.abs(num(g(r,'sh3')))+Math.abs(num(g(r,'sh4'))),
       disc:num(g(r,'disc')),ref:num(g(r,'ref')),tot:num(g(r,'tot')),sku:String(g(r,'sku')||'').trim(),lid:String(g(r,'lid')||'').trim(),
       title:String(g(r,'tit')||'').replace(/\s+/g,' ').trim(),price:num(g(r,'pr')),uf:String(g(r,'uf')||'').trim(),env:String(g(r,'env')||'').trim(),ship:String(g(r,'ship')||'').replace(/\D/g,''),
       ads:/^sim/i.test(String(g(r,'ads')).trim())?1:0,clm:/^sim/i.test(String(g(r,'clm')).trim())?1:0,pack:0});
   }
-  // pacotes com vários produtos: a linha-cabeçalho traz o dinheiro e as linhas seguintes trazem os itens
+  // pacotes com vários produtos: a linha-cabeçalho traz o dinheiro e as linhas seguintes trazem os itens.
+  // O mesmo vale para troca/alteração de venda: cabeçalho sem anúncio e sem unidades, itens logo abaixo (sem dinheiro).
   const out=[];let packs=0;
+  const isKid=k=>k.lid&&!k.rev&&!k.tot;
   for(let i=0;i<raw.length;i++){
     const x=raw[i];const pm=norm(x.st).match(/^pacote de (\d+) produtos/);
-    if(pm&&!x.lid&&!x.units){
-      const n=+pm[1];const kids=[];
-      for(let j=i+1;j<raw.length&&kids.length<n;j++){const k=raw[j];if(k.lid&&!k.rev&&!k.tot&&k.day===x.day)kids.push(k);else break}
-      if(kids.length===n&&n>0){
-        const w=kids.map(k=>(k.price||0)*(k.units||1));const sw=sum(w,v=>v)||kids.length;
-        kids.forEach((k,q)=>{const f=(sum(w,v=>v)?w[q]:1)/sw;
-          k.rev=r2(x.rev*f);k.sur=r2(x.sur*f);k.inst=r2(x.inst*f);k.fee=r2(x.fee*f);k.shr=r2(x.shr*f);k.shf=r2(x.shf*f);k.disc=r2(x.disc*f);k.ref=r2(x.ref*f);k.tot=r2(x.tot*f);k.pack=1;k.env=k.env||x.env;k.ship=k.ship||x.ship;k.uf=k.uf||x.uf;});
-        out.push(...kids);packs++;i+=n;continue;
+    if(!x.lid&&!x.units&&(pm||x.rev||x.tot)){
+      const n=pm?+pm[1]:0;const kids=[];
+      for(let j=i+1;j<raw.length&&(!n||kids.length<n);j++){const k=raw[j];if(isKid(k)&&(!n||k.day===x.day))kids.push(k);else break}
+      if(kids.length&&(!n||kids.length===n)){
+        // na troca, o item que voltou/não foi entregue não recebe o dinheiro da venda
+        const live=n?kids:kids.filter(k=>!REFUND_RE.test(norm(k.st)));const tgt=live.length?live:kids;
+        const w=tgt.map(k=>(k.price||0)*(k.units||1));const sw=sum(w,v=>v);
+        tgt.forEach((k,q)=>{const f=sw?w[q]/sw:1/tgt.length;
+          k.rev=r2(x.rev*f);k.sur=r2(x.sur*f);k.inst=r2(x.inst*f);k.fee=r2(x.fee*f);k.shr=r2(x.shr*f);k.shf=r2(x.shf*f);k.disc=r2(x.disc*f);k.ref=r2(x.ref*f);k.tot=r2(x.tot*f);});
+        kids.forEach(k=>{k.pack=1;k.env=k.env||x.env;k.ship=k.ship||x.ship;k.uf=k.uf||x.uf;k.ads=k.ads||x.ads;k.clm=k.clm||x.clm;});
+        out.push(...kids);packs++;i+=kids.length;continue;
       }
     }
     out.push(x);
@@ -478,7 +486,7 @@ const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no C
 function memo(x){
   const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,...(x.bonus?[`(+) Bônus de frete Flex pago pelo ML  ${brl(x.bonus)}`]:[]),`= A receber do ML (Total)  ${brl(x.tot)}`];
   if(x.flexPay)L.push(`(−) Frete Flex a pagar (bônus do ML repassado)  ${brl(-x.flexPay)}`,`= Fica para você  ${brl(x.liq)}`);
-  if(x.refunded)L.push(`Cancelada/devolvida: perda estimada ${brl(x.loss)}`);
+  if(x.refunded)L.push(x.profit<0?`Cancelada/devolvida: perda ${brl(x.loss)}`:`Cancelada/devolvida: resultado ${brl(x.profit)} (Total do ML)`);
   else L.push(`(−) CMV (${x.units} × ${brl(x.cost)})  ${brl(-x.cmv)}`,`(−) Imposto ${nf2.format(S.tax)}%  ${brl(-x.tax)}`,`= Lucro  ${brl(x.profit)}`);
   return L.join('\n');
 }
@@ -495,7 +503,7 @@ function salesTable(arr,o={}){
     <td class="r">${brl(x.rev)}</td><td class="r neg">${x.fee?brl(-x.fee):'—'}</td>
     <td class="r ${x.shp-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}${x.flexPay?` · Flex: bônus do ML ${brl(x.bonus)} recebido e ${brl(x.flexPay)} a pagar a quem entrega (não é lucro)`:''}">${x.shp||x.shr?brl(-(x.shp-x.shr)):'—'}</td>
     <td class="r ${x.outros<0?'neg':''}">${Math.abs(x.outros)>.004?brl(x.outros):'—'}</td>
-    <td class="r">${x.refunded?'—':brl(x.cmv)}${x.noCost&&!x.refunded?' <span class="chip warn" title="Produto sem custo cadastrado">sem custo</span>':''}</td>
+    <td class="r">${x.refunded?'—':brl(x.cmv)}${x.noCost&&!x.refunded?' <span class="chip warn" title="Produto sem custo cadastrado: o lucro desta venda está inflado">s/ custo</span>':''}</td>
     <td class="r">${x.refunded?'—':brl(x.tax)}</td>
     <td class="r ${x.profit<0?'neg':'pos'}" title="${esc(memo(x))}"><b>${brl(x.profit)}</b></td>
     <td class="r">${x.refunded?'—':pc(marg(x))}</td>
@@ -503,9 +511,9 @@ function salesTable(arr,o={}){
     <td title="${x.refunded?'Cancelada':x.aged&&!x.manual?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded||x.ign?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.manual?'disabled':''}>`}</td>
   </tr>`).join('');
   const more=arr.length>shown.length?`<div class="body" style="text-align:center"><button class="btn" data-act="more" data-k="${key}">Mostrar todas as ${int(arr.length)} vendas</button></div>`:'';
-  return `<div class="tw"><table><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th>Envio</th><th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r">Imposto ${nf2.format(S.tax)}%</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
+  return `<div class="tw"><table class="sales"><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th>Envio</th><th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r" title="Imposto de ${nf2.format(S.tax)}% sobre a receita">Imposto</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
   <tbody>${rows}</tbody>
-  <tfoot><tr><td colspan="${o.noProd?3:4}">${int(arr.length)} linhas</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
+  <tfoot><tr><td colspan="${o.noProd?3:4}" title="Os totais não somam as canceladas/devolvidas (só o resultado delas, no lucro)">${int(arr.length)} linhas${arr.some(x=>x.refunded)?' <span class="hint">(totais sem as canceladas)</span>':''}</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
 }
 function delta(cur,prev){
   if(!prev||!isFinite(prev)||prev===0)return '';
@@ -526,7 +534,7 @@ function vVisao(){
   // série diária do período
   const ser={},days0=ddiff(r[1],r[0])+1,weekly=days0>75;
   cur.forEach(x=>{const k=weekly?dadd(x.day,-((dparse(x.day).getDay()+6)%7)):x.day;const s=ser[k]=ser[k]||{k,a:0,b:0,c:0,n:0,rev:0};
-    if(x.bucket==='real')s.a+=x.profit;else if(x.bucket==='prev')s.b+=x.profit;else s.c+=-x.profit;s.rev+=x.refunded?0:x.rev;s.n+=x.refunded?0:1});
+    if(x.bucket==='real')s.a+=x.profit;else if(x.bucket==='prev')s.b+=x.profit;else s.c+=-x.profit;s.rev+=x.refunded||x.ign?0:x.rev;s.n+=x.refunded||x.ign?0:1});
   const keys=[];
   if(!weekly){for(let k=r[0];k<=r[1];k=dadd(k,1))keys.push(k)}else Object.keys(ser).sort().forEach(k=>keys.push(k));
   // ADS: entra como custo no dia (ou na semana) em que foi gasto
@@ -534,7 +542,7 @@ function vVisao(){
   if(weekly){keys.length=0;Object.keys(ser).sort().forEach(k=>keys.push(k))}
   const sd=keys.map(k=>{const s=ser[k]||{a:0,b:0,c:0,n:0,rev:0};return {k,...s,lab:dbr(k)}});
   let cum=0,cumR=0;
-  const barS=sd.map(s=>({a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c,lab:s.lab,tip:[(weekly?'Semana de ':'')+dbry(s.k)+(weekly?'':' ('+wd(s.k)+')'),'Lucro realizado: '+brl(s.a),'Lucro previsto: '+brl(s.b),'Prejuízos: '+brl(-(s.c-(s.ads||0)))].concat(HA?['ADS: '+brl(-(s.ads||0))]:[],[s.n+' venda(s) · fat. '+brl(s.rev)])}));
+  const barS=sd.map(s=>({a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c+Math.max(0,-s.a)+Math.max(0,-s.b),lab:s.lab,tip:[(weekly?'Semana de ':'')+dbry(s.k)+(weekly?'':' ('+wd(s.k)+')'),'Lucro realizado: '+brl(s.a),'Lucro previsto: '+brl(s.b),'Prejuízos: '+brl(-(s.c-(s.ads||0)))].concat(HA?['ADS: '+brl(-(s.ads||0))]:[],[s.n+' venda(s) · fat. '+brl(s.rev)])}));
   const linS=sd.map(s=>{cum+=s.a+s.b-s.c;cumR+=s.a;return {a:cumR,b:cum,lab:s.lab,tip:[dbry(s.k),'Acumulado total: '+brl(cum),'Acumulado realizado: '+brl(cumR)]}});
   charts.flow=w=>S.ui.chart==='dia'?barsChart(w,barS):lineChart(w,linS);
   charts.rel=w=>relChart(w,days);
@@ -544,9 +552,9 @@ function vVisao(){
   const rk=Object.entries(pm).map(([k,v])=>{const a=agg(v);a.final=r2(a.net-(apid[k]||0));return {p:PBY[k],name:PBY[k]?PBY[k].name:'Sem produto',a,val:S.ui.metric==='un'?a.units:S.ui.metric==='fat'?a.rev:a.final}}).filter(x=>x.a.n||x.a.lossN||x.val).sort((x,y)=>y.val-x.val);
   const mx=Math.max(1,...rk.map(x=>x.val)),fmtv=v=>S.ui.metric==='un'?int(v)+' un.':brl(v);
   // logística
-  const lg={};cur.filter(x=>!x.refunded).forEach(x=>{let k=/full/i.test(x.env)?'Mercado Envios Full':/flex/i.test(x.env)?'Mercado Envios Flex':/correios/i.test(x.env)?'Correios / pontos de envio':x.env?'Outros envios':'Sem envio';const g=lg[k]=lg[k]||{k,v:0,n:0};g.v+=x.rev;g.n++});
+  const lg={};cur.filter(x=>!x.refunded&&!x.ign).forEach(x=>{let k=/full/i.test(x.env)?'Mercado Envios Full':/flex/i.test(x.env)?'Mercado Envios Flex':/correios/i.test(x.env)?'Correios / pontos de envio':x.env?'Outros envios':'Sem envio';const g=lg[k]=lg[k]||{k,v:0,n:0};g.v+=x.rev;g.n++});
   const parts=Object.values(lg).sort((a,b)=>b.v-a.v).map((p,i)=>({...p,col:colors[i%colors.length]}));
-  const ads=cur.filter(x=>!x.refunded),adsN=ads.filter(x=>x.ads).length;
+  const ads=cur.filter(x=>!x.refunded&&!x.ign),adsN=ads.filter(x=>x.ads).length;
   const loss=cur.filter(x=>x.refunded||x.risk).sort((a,b)=>b.day.localeCompare(a.day));
   const noCost=S.products.filter(p=>p.cost<=0&&E.some(x=>x.pid===p.id&&inR(x,r)));
   return `
@@ -581,7 +589,7 @@ function vVisao(){
       <div class="rank">${rk.length?rk.slice(0,8).map((x,i)=>`<div class="row"><span class="rk chip">${i+1}</span><div><div class="nm"><span>${esc(x.name)}</span><b class="num">${fmtv(x.val)}</b></div><div class="bar"><i style="width:${Math.max(2,Math.max(0,x.val)/mx*100)}%"></i></div></div><a class="link" href="#produtos" data-act="goprod" data-id="${x.p?x.p.id:''}">ver</a></div>`).join(''):'<div class="empty">Sem vendas no período.</div>'}</div></div></section>
     <section class="card"><header><h3>${ico('warn')}Prejuízos e atenção</h3><a class="link" href="#vendas" data-act="vloss">ver nas vendas</a></header><div class="body">
       ${loss.length?`<div class="tw"><table><tbody>${loss.slice(0,8).map(x=>`<tr><td class="num">${dbr(x.day)}</td><td><div class="trunc" title="${esc(x.st)}">${esc(x.st)}</div><span class="mono">${x.id}</span></td><td class="r ${x.refunded?'neg':'wn'}">${x.refunded?brl(-x.loss):'<span class="chip warn">atenção</span>'}</td></tr>`).join('')}</tbody></table></div>
-      <p class="hint" style="margin:10px 0 0">${S.lossShip?'Perda estimada = tarifa de envio retida nas canceladas/devolvidas (regra do painel atual).':'Perdas contadas só quando o total da venda ficou negativo.'}</p>`:'<div class="empty">Nenhum cancelamento ou devolução no período.</div>'}</div></section>
+      <p class="hint" style="margin:10px 0 0">Perda = o que o Mercado Livre descontou na venda cancelada/devolvida (Total negativo do relatório), mais o produto descartado e prejuízos extras que você registrar. "Atenção" = reclamação ou mediação ainda aberta.</p>`:'<div class="empty">Nenhum cancelamento ou devolução no período.</div>'}</div></section>
   </div>`;
 }
 
@@ -593,7 +601,7 @@ function vProdutos(){
   const tot=sum(rows,x=>x.a.final)||1;
   let sel=S.ui.prod&&pm[S.ui.prod]?S.ui.prod:'';
   const mrg=S.ui.margin;
-  let o=`<div class="g21" style="grid-template-columns:minmax(0,1fr)"><section class="card"><header><h3>${ico('tag')}Desempenho por produto</h3><span class="hint">${periodLabel()}</span>
+  let o=`<div class="g21" style="grid-template-columns:minmax(0,1fr)"><section class="card"><header><h3>${ico('tag')}Desempenho por produto</h3><span class="hint">${periodLabel()}</span><button class="btn sm" data-act="xlsprod" title="Baixa esta tabela em Excel (.xlsx)">Baixar Excel</button>
     <div class="seg" title="Base da margem"><button data-act="ui" data-k="margin" data-v="custo" class="${mrg==='custo'?'on':''}">Margem s/ custo</button><button data-act="ui" data-k="margin" data-v="venda" class="${mrg==='venda'?'on':''}">Margem s/ venda</button></div></header>
     <div class="tw"><table><thead><tr><th>Produto</th><th class="r">Vendas</th><th class="r">Un.</th><th class="r">Faturamento</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">CMV</th><th class="r">Imposto</th><th class="r">Realizado</th><th class="r">Previsto</th><th class="r">Perdas</th><th class="r">Lucro líq.</th>${HA?'<th class="r">ADS</th><th class="r">Lucro final</th><th class="r" title="ADS ÷ vendas que vieram dos anúncios">ACOS</th><th class="r" title="ADS ÷ faturamento total do produto">TACOS</th>':''}<th class="r">Margem</th><th class="r">% do lucro</th></tr></thead><tbody>
     ${rows.map(x=>`<tr class="pick ${sel===x.id?'on':''}" data-act="pick" data-id="${x.id}"><td><b>${esc(x.p?x.p.name:'Sem produto')}</b>${x.p&&x.p.cost<=0?' <span class="chip warn">sem custo</span>':''}<div class="hint">${x.p?x.p.listings.length+' anúncio(s)':''}</div></td><td class="r">${x.a.n}</td><td class="r">${int(x.a.units)}</td><td class="r">${brl(x.a.rev)}</td><td class="r neg">${brl(-x.a.fee)}</td><td class="r neg">${brl(-x.a.ship)}</td><td class="r">${brl(x.a.cmv)}</td><td class="r">${brl(x.a.tax)}</td><td class="r">${brl(x.a.real)}</td><td class="r">${brl(x.a.prev)}</td><td class="r neg">${x.a.loss?brl(-x.a.loss):'—'}</td><td class="r ${x.a.net<0?'neg':'pos'}">${HA?brl(x.a.net):'<b>'+brl(x.a.net)+'</b>'}</td>${HA?`<td class="r neg">${x.a.ads?brl(-x.a.ads):'—'}</td><td class="r ${x.a.final<0?'neg':'pos'}"><b>${brl(x.a.final)}</b></td><td class="r">${pc(x.a.acos)}</td><td class="r">${x.a.ads?pc(x.a.tacos):'—'}</td>`:''}<td class="r">${pc(mrg==='custo'?x.a.mc:x.a.mv)}</td><td class="r">${pc(x.a.final/tot)}</td></tr>`).join('')}
@@ -604,10 +612,10 @@ function vProdutos(){
   if(!sel){return o+`<div class="alert ok">${ico('search')}<div>Clique em um produto para abrir o <b>Raio-X</b>: venda por venda, com todas as contas.</div></div>`+envCard}
   const x=rows.find(z=>z.id===sel),p=x.p,a=x.a;
   // série diária de lucro do produto
-  const ser={};x.arr.forEach(v=>{const s=ser[v.day]=ser[v.day]||{a:0,b:0,c:0,u:0,n:0};if(v.bucket==='real')s.a+=v.profit;else if(v.bucket==='prev')s.b+=v.profit;else s.c-=v.profit;s.u+=v.refunded?0:v.units;s.n++});
+  const ser={};x.arr.forEach(v=>{const s=ser[v.day]=ser[v.day]||{a:0,b:0,c:0,u:0,n:0};if(v.bucket==='real')s.a+=v.profit;else if(v.bucket==='prev')s.b+=v.profit;else s.c-=v.profit;s.u+=v.refunded?0:v.units;s.n+=v.refunded||v.ign?0:1});
   const ks=[];for(let k=r[0];k<=r[1];k=dadd(k,1))ks.push(k);
   const pad=HA?adsByDay(r,x.id==='-'?'':x.id):{};
-  const bs=ks.map(k=>{const s=ser[k]||{a:0,b:0,c:0,u:0,n:0},ad=pad[k]||0;return {a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c+ad,lab:dbr(k),tip:[dbry(k)+' ('+wd(k)+')',s.u+' un. em '+s.n+' venda(s)','Realizado: '+brl(s.a),'Previsto: '+brl(s.b),'Prejuízos: '+brl(-s.c)].concat(HA?['ADS: '+brl(-ad)]:[])}});
+  const bs=ks.map(k=>{const s=ser[k]||{a:0,b:0,c:0,u:0,n:0},ad=pad[k]||0;return {a:Math.max(0,s.a),b:Math.max(0,s.b),c:s.c+ad+Math.max(0,-s.a)+Math.max(0,-s.b),lab:dbr(k),tip:[dbry(k)+' ('+wd(k)+')',s.u+' un. em '+s.n+' venda(s)','Realizado: '+brl(s.a),'Previsto: '+brl(s.b),'Prejuízos: '+brl(-s.c)].concat(HA?['ADS: '+brl(-ad)]:[])}});
   charts.prod=w=>barsChart(w,bs,{h:200});
   const byL={};x.arr.forEach(v=>{const k=v.lid||'(sem anúncio)';(byL[k]=byL[k]||[]).push(v)});
   const alid=HA?adsByLid(r,x.id==='-'?'':x.id):{};
@@ -635,7 +643,7 @@ function prodDays(arr,pid){
 function filteredSales(){
   const u=S.ui,r=range(),q=norm(u.q);
   return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='lib'&&x.isRecv&&x.bucket==='real')||(u.vstatus==='perda'&&(x.refunded||x.risk)))
-    &&(!u.vprod||x.pid===u.vprod)&&(!u.venv||x.modo===u.venv)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st).includes(q)));
+    &&(!u.vprod||x.pid===u.vprod)&&(!u.venv||x.modo===u.venv)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st+' '+x.lid+' '+x.sku+' '+x.ship+' '+x.modo).includes(q)));
 }
 function vVendas(){
   const arr=filteredSales(),A=agg(arr),g={};
@@ -646,7 +654,7 @@ function vVendas(){
   if(S.ui.openInit!==true&&!Object.keys(openAll).length&&dk.length){dk.slice(0,2).forEach(k=>openAll[k]=1)}
   return `<div class="card"><div class="body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
     <div class="pills">${[['todos','Todas'],['real','Realizadas'],['lib','Dinheiro liberado'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
-    <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><select data-bind="venv"><option value="">Todas as formas de envio</option>${MODES.map(k=>`<option ${S.ui.venv===k?'selected':''}>${k}</option>`).join('')}</select></div></div>
+    <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.slice().sort((a,b)=>isArch(a)-isArch(b)||a.name.localeCompare(b.name,'pt-BR')).map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}${isArch(p)?' (arquivado)':''}</option>`).join('')}</select><select data-bind="venv"><option value="">Todas as formas de envio</option>${MODES.map(k=>`<option ${S.ui.venv===k?'selected':''}>${k}</option>`).join('')}</select><button class="btn" data-act="xlsvendas" title="Baixa as vendas deste filtro em Excel (.xlsx), com todas as contas e o resumo por dia">Baixar Excel</button></div></div>
   <div class="stats" style="grid-template-columns:repeat(${HA?7:5},minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg" title="Cancelamentos/devoluções + vendas com lucro negativo">${brl(-A.prej)}</b></div>${HA?`<div><small title="Gasto com ADS no período (e produto) selecionados; não muda com o filtro de status ou de envio">Gasto com ADS</small><b class="num neg">${brl(-vads)}</b>${vads?`<small>${A.rev>0?pc(vads/A.rev)+' do faturamento':''}${A.net>0?' · '+pc(vads/A.net)+' do lucro':''}</small>`:''}</div><div><small>Lucro final (− ADS)</small><b class="num ${A.net-vads<0?'neg':'pos'}">${brl(r2(A.net-vads))}</b></div>`:''}</div>
   <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),ad=r2(vpad[k]||0),op=!!openAll[k]&&v.length,pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button class="${HA?'ha':''}" data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>${HA?'Lucro antes do ADS':'Lucro do dia'}</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div>${HA?`<div><small>(−) ADS do dia</small><b class="num ${ad?'neg':''}">${ad?brl(-ad):'—'}</b>${ad?`<small title="ADS do dia ÷ faturamento do dia (TACOS) · ADS ÷ lucro antes do ADS">${a.rev>0?pc(ad/a.rev)+' do fat.':'sem faturamento'}${a.net>0?' · '+pc(ad/a.net)+' do lucro':''}</small>`:''}</div><div class="fin"><small>(=) Lucro final</small><b class="num ${a.net-ad<0?'neg':'pos'}">${brl(r2(a.net-ad))}</b></div>`:''}<span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
       ${op?`<div>${pend?`<div class="body" style="padding:8px 14px"><button class="btn sm" data-act="okday" data-k="${k}">Marcar ${pend} venda(s) do dia como recebidas</button></div>`:''}${salesTable(v,{key:'dia-'+k,limit:200})}</div>`:''}</div>`}).join(''):'<div class="empty">Nenhuma venda neste filtro.</div>'}</div>`;

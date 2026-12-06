@@ -112,8 +112,10 @@ function compute() {
     const p = LBY[l.lid || NOLISTING] || null;
     const cost = p ? p.cost : 0;
     const st = norm(l.st);
-    const refunded = !!l.cancel || (REFUND_RE.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
-    const risk = !refunded && (l.clm || /reclamacao|mediacao|devolvemos|nao entregue/.test(st));
+    // troca concluída: a venda continua valendo (o comprador ficou com outra unidade)
+    const refunded = !!l.cancel || (REFUND_RE.test(st) && !/^troca entregue/.test(st) && !(l.tot > 0 && !/cancel|devol/.test(st)));
+    // atenção só para o que ainda está em aberto: reclamação/mediação encerrada ("devolvemos o dinheiro", "te demos o dinheiro") já está resolvida
+    const risk = !refunded && (!!l.clm || (/reclamacao|mediacao|nao entregue|atrasad/.test(st) && !/encerrad|finalizad/.test(st) && !(l.tot > 0 && /nao entregue/.test(st))));
     // venda sem produto no Controle de estoque (ex.: produto excluído) não entra em faturamento nem lucro
     const ign = !p;
     const cmv = refunded || ign ? 0 : r2(cost * l.units);
@@ -125,10 +127,20 @@ function compute() {
     const shp = r2(l.shf + flexPay - bonus);
     const liq = r2(l.tot - flexPay);
     const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf) - bonus);
-    let loss = 0;
-    // estorno: o frete retido e o Total negativo do ML costumam ser o mesmo dinheiro -> conta o maior, não a soma
-    if (refunded && !ign) loss = r2(Math.max(S.cfg.lossShip ? l.shf : 0, l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0));
-    const profit = ign ? 0 : refunded ? -loss : r2(liq - cmv - taxv);
+    let loss = 0, refRes = 0;
+    if (refunded && !ign) {
+      if (l.cancel) {
+        // estorno marcado à mão (o relatório do ML ainda não mostra): frete retido (se configurado) ou Total negativo, o maior + prejuízo extra
+        refRes = -r2(Math.max(S.cfg.lossShip ? l.shf : 0, l.tot < 0 ? -l.tot : 0) + (l.lossExtra || 0));
+      } else {
+        // cancelada/devolvida pelo ML: o Total (BRL) do relatório já é o resultado em dinheiro (0 = tudo estornado; negativo = perda;
+        // positivo = o ML pagou algo). Produto descartado na devolução também é perdido (CMV).
+        const lost = /descartamos|descartad/.test(st) ? r2(cost * l.units) : 0;
+        refRes = r2(l.tot - lost - (l.lossExtra || 0));
+      }
+      loss = refRes < 0 ? -refRes : 0;
+    }
+    const profit = ign ? 0 : refunded ? refRes : r2(liq - cmv - taxv);
     const rel = dadd(l.day, 30);
     const manual = !!S.ok[l.id] || !!S.recv[l.id];
     const aged = ddiff(anchor, l.day) >= 30;
@@ -149,7 +161,7 @@ function range() {
   if (u.period === '30d') return [dadd(a, -29), a];
   if (u.period === '60d') return [dadd(a, -59), a];
   if (u.period === '90d') return [dadd(a, -89), a];
-  if (u.period === 'custom' && u.from && u.to) return u.from <= u.to ? [u.from, u.to] : [u.to, u.from];
+  if (u.period === 'custom' && (u.from || u.to)) { const f = u.from || E.first || a, t = u.to || a; return f <= t ? [f, t] : [t, f]; }
   return [E.first || a, a];
 }
 const inR = (x, r) => x.day >= r[0] && x.day <= r[1];
@@ -310,7 +322,7 @@ function statsCompute() {
     for (let i = 0; i < weeks; i++) wk.push(sum(daily(p.id, 7, dadd(E.anchor, -7 * i)), x => x));
     const cvw = wk.length >= 3 && mean(wk) > 0 ? stdev(wk) / mean(wk) : null;
     let status = 'ok';
-    if (mu <= 0) status = sk.stock <= 0 && sk.sold > 0 ? 'semgiro' : 'semgiro';
+    if (mu <= 0) status = 'semgiro';
     else if (sk.stock <= 0) status = 'ruptura';
     else if (sk.stock <= rop) status = 'comprar';
     else if (daysLeft != null && daysLeft <= L + 7) status = 'planejar';
@@ -335,9 +347,12 @@ const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
 function caixa() {
   const invest = sum(S.products, p => Math.max(0, p.stock) * p.cost) + sum(S.moves.filter(m => m.type === 'compra' || m.type === 'full_compra'), m => m.qty * m.cost);
   const real = E.filter(x => x.bucket === 'real'), prev = E.filter(x => x.bucket === 'prev');
-  const entradas = sum(real, x => x.liq - x.tax), perdas = sum(E, x => x.loss);
-  const cash = S.cfg.capital - invest + entradas - perdas;
+  // cancelada/devolvida em que o ML ainda pagou algo (Total positivo) também é dinheiro que entrou
+  const entradas = sum(real, x => x.liq - x.tax) + sum(E.filter(x => x.refunded && !x.ign && x.profit > 0), x => x.profit), perdas = sum(E, x => x.loss);
+  // publicidade: a tarifa do Product Ads é cobrada na fatura do ML, então sai do caixa
+  const ads = r2(sum(ADS, a => a.cost));
+  const cash = S.cfg.capital - invest + entradas - perdas - ads;
   const stockCost = sum(S.products, p => stockOf(p).value);
   const receber = sum(prev, x => x.liq - x.tax);
-  return { invest, entradas, perdas, cash, stockCost, receber, equity: cash + stockCost + receber };
+  return { invest, entradas, perdas, ads, cash, stockCost, receber, equity: cash + stockCost + receber };
 }
