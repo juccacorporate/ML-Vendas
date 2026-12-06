@@ -32,20 +32,32 @@ function extraCards(A) {
     <div class="card kpi"><div class="l">${ico('box')}Reposição de estoque</div><div class="v num ${urgent.length ? 'neg' : ''}">${urgent.length}</div><div class="s"><span>${urgent.length ? urgent.slice(0, 2).map(x => esc(x.p.name)).join(', ') + (urgent.length > 2 ? '…' : '') : 'nenhum produto precisa de compra agora'} · <a class="link" href="#estatistica">ver estatística</a></span></div></div>
   </div>`;
 }
-// publicidade (Product Ads): gasto, vendas que vieram dos anúncios, ACOS, TACOS e o lucro final depois do ADS
+// publicidade (Product Ads) = tema em acompanhamento: gasto, vendas atribuídas, ACOS/TACOS, lucro final, gráfico por dia e produtos que mais gastam
 function adsCard(A, P, AD, showD) {
-  if (!hasAds()) return '';
-  const last = S.ml && S.ml.lastSync ? new Date(S.ml.lastSync).toLocaleString('pt-BR') : '';
-  return `<section class="card"><header><h3>${ico('trend')}Publicidade (Product Ads)</h3><span class="hint">custo por anúncio e por dia, direto do Mercado Livre${last ? ' · sincronizado em ' + last : ''}</span><a class="link" href="#produtos">ver por produto</a></header><div class="body">
+  if (!hasAds()) return `<section class="card"><header><h3>${ico('trend')}Publicidade (ADS) · em acompanhamento</h3><a class="link" href="#importar">importar a fatura</a></header><div class="body"><p class="hint" style="margin:0">Ainda sem custo de publicidade. Importe o relatório "Faturamento do Mercado Livre" na tela Planilha (card Custo de publicidade) e o ADS passa a descontar do lucro por dia, por anúncio e por produto.</p></div></section>`;
+  const r = range(), last = S.ml && S.ml.lastSync ? new Date(S.ml.lastSync).toLocaleString('pt-BR') : '';
+  // série por dia (ou por semana em períodos longos): vendas atribuídas ao ADS (para cima) × custo do ADS (para baixo)
+  const wk = ddiff(r[1], r[0]) + 1 > 75, ser = {};
+  const kf = d => wk ? dadd(d, -((dparse(d).getDay() + 6) % 7)) : d;
+  ADS.forEach(a => { if (a.day < r[0] || a.day > r[1]) return; const k = kf(a.day), o = ser[k] = ser[k] || { a: 0, c: 0, u: 0 }; o.a += a.damt + a.iamt; o.c += a.cost; o.u += a.dun + a.iun; });
+  const bs = Object.keys(ser).sort().map(k => { const o = ser[k]; return { a: o.a, b: 0, c: o.c, lab: dbr(k), tip: [(wk ? 'Semana de ' : '') + dbry(k), 'Vendas por ADS: ' + brl(o.a) + ' (' + int(o.u) + ' un.)', 'Gasto com ADS: ' + brl(-o.c), 'ACOS: ' + (o.a > 0 ? pc(o.c / o.a) : '—')] }; });
+  charts.ads = w => barsChart(w, bs, { h: 200 });
+  const cur = E.filter(x => inR(x, r)), apid = adsByPid(r);
+  const rows = Object.entries(apid).map(([k, ad]) => ({ k, p: PBY[k], a: withAds(agg(cur.filter(x => (x.pid || '-') === k)), adsAgg(r, k === '-' ? '' : k)) })).sort((x, y) => y.a.ads - x.a.ads).slice(0, 8);
+  const sit = a => a.final < 0 ? '<span class="chip bad">ADS dá prejuízo</span>' : a.net > 0 && a.ads / a.net > .5 ? '<span class="chip warn">ADS come mais de 50% do lucro</span>' : '<span class="chip good">ok</span>';
+  return `<section class="card"><header><h3>${ico('trend')}Publicidade (ADS) · em acompanhamento</h3><span class="hint">custo por anúncio e por dia${last ? ' · sincronizado em ' + last : ''}</span><a class="link" href="#produtos">ver por produto</a></header><div class="body stack">
     <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       <div><small>Gasto com ADS</small><b class="num neg">${brl(-AD.cost)}</b>${showD && P.ads ? '<small>período anterior: ' + brl(-P.ads) + '</small>' : ''}</div>
-      <div><small>Vendas que vieram dos anúncios</small><b class="num">${brl(AD.amt)}</b><small>${int(AD.clicks)} cliques · ${int(AD.prints)} impressões</small></div>
-      <div><small title="Custo de ADS ÷ vendas atribuídas aos anúncios (diretas + indiretas), como no Mercado Livre">ACOS</small><b class="num">${pc(AD.acos)}</b><small>ROAS ${AD.roas == null ? '—' : nf2.format(AD.roas) + 'x'}</small></div>
+      <div><small>Vendas que vieram dos anúncios</small><b class="num">${brl(AD.amt)}</b><small>${int(AD.un)} un.${AD.clicks ? ' · ' + int(AD.clicks) + ' cliques' : ''}</small></div>
+      <div><small title="Custo de ADS ÷ vendas atribuídas aos anúncios">ACOS</small><b class="num">${pc(AD.acos)}</b><small>ROAS ${AD.roas == null ? '—' : nf2.format(AD.roas) + 'x'}</small></div>
       <div><small title="Custo de ADS ÷ faturamento total do período (com e sem publicidade)">TACOS</small><b class="num">${pc(A.tacos)}</b><small>sobre ${brl(A.rev)} faturados</small></div>
       <div><small>Lucro líquido antes do ADS</small><b class="num">${brl(A.net)}</b></div>
       <div><small>Lucro líquido final (− ADS)</small><b class="num ${A.final < 0 ? 'neg' : 'pos'}">${brl(A.final)}</b>${showD ? '<small>' + delta(A.final, P.final) + ' vs período anterior</small>' : ''}</div>
     </div>
-    <p class="hint" style="margin:0">O ADS é descontado no dia em que foi gasto, mesmo que a venda não tenha acontecido naquele dia (dia com ADS e sem venda vira prejuízo do dia). O Mercado Livre fecha os números do dia anterior por volta das 10h.</p></div></section>`;
+    <div class="legend"><span><i style="background:var(--accent)"></i>Vendas atribuídas ao ADS</span><span><i style="background:var(--bad)"></i>Gasto com ADS</span></div>
+    <div class="chart" data-chart="ads"></div>
+    ${rows.length ? `<div class="tw"><table><thead><tr><th>Produto que mais gasta</th><th class="r">ADS</th><th class="r">Vendas por ADS</th><th class="r" title="ADS ÷ vendas atribuídas">ACOS</th><th class="r" title="ADS ÷ faturamento do produto">TACOS</th><th class="r">Lucro antes</th><th class="r">Lucro final</th><th>Situação</th></tr></thead><tbody>${rows.map(x => `<tr><td><b>${esc(x.p ? x.p.name : 'Sem produto')}</b></td><td class="r neg">${brl(-x.a.ads)}</td><td class="r">${brl(x.a.adsAmt)}</td><td class="r">${pc(x.a.acos)}</td><td class="r">${x.a.ads ? pc(x.a.tacos) : '—'}</td><td class="r">${brl(x.a.net)}</td><td class="r ${x.a.final < 0 ? 'neg' : 'pos'}"><b>${brl(x.a.final)}</b></td><td>${sit(x.a)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <p class="hint" style="margin:0">O ADS é descontado no dia em que foi gasto, mesmo que a venda não tenha acontecido naquele dia (dia com ADS e sem venda vira prejuízo do dia). Esse mesmo valor aparece no Histórico de vendas (cabeçalho de cada dia) e no Raio-X de cada produto (dia a dia e por anúncio).</p></div></section>`;
 }
 
 /* ====================== Estoque (uma página só: colunas Flex/casa e Full) ====================== */
