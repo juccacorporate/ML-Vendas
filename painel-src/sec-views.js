@@ -290,8 +290,8 @@ function vImportar() {
     ${S.ui.msg1 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg1)}</div></div>` : ''}
   </div></section>
   <section class="card"><header><h3>${ico('cash')}Recebimentos (Entrada de Valores)</h3><span class="chip">opcional</span></header><div class="body stack">
-    <label class="drop" id="drop2"><b>Arraste a planilha de recebimentos aqui</b><span>As vendas que aparecerem como liberadas viram "lucro realizado". A leitura é flexível: procura números de venda e a palavra "liberação".</span><input type="file" id="f2" accept=".xlsx,.xls,.csv" hidden></label>
-    ${S.ui.msg2 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg2)}</div></div>` : ''}
+    <label class="drop" id="drop2"><b>Arraste o relatório de Liberações do Mercado Pago (.xlsx)</b><span>Mercado Pago › Relatórios › Liberações. Cada venda com dinheiro já liberado vira "lucro realizado". A ligação é pelo ID do envio (ou do pedido). Pode subir um relatório por vez.</span><input type="file" id="f2" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.msg2 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg2).replace(/\n/g, '<br>')}</div></div>` : ''}
     <p class="hint" style="margin:0">Vendas confirmadas hoje: ${int(Object.keys(S.recv).length)} por recebimentos · ${int(Object.keys(S.ok).length)} por OK manual.</p>
   </div></section></div>
   <section class="card"><header><h3>${ico('tag')}Lista de produtos</h3><span class="chip">opcional</span></header><div class="body stack">

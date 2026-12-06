@@ -2,7 +2,7 @@
 const DEMO = RAW != null; // build de demonstração: dados de exemplo embutidos e sem planilha
 const CACHE_KEY = DEMO ? 'pml.demo.v2' : 'pml.cache.v2';
 const NUMF = ['units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'price', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra'];
-const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'lossReason', 'note'];
+const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'ship', 'lossReason', 'note'];
 const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0, flexCost: 0, leadFull: 10, coverFull: 21 });
 // archived: 0 ativo · 1 arquivado por você · 2 arquivado automático (sem venda há mais de ARCH_DAYS dias) · 3 reativado por você
 const isArch = p => p.archived === 1 || p.archived === 2;
@@ -178,7 +178,7 @@ function qCfg(obj) { Object.assign(Cloud.cfgQ, obj); afterChange(); }
 const pushLine = l => qUp('Vendas', l.id, lineToRow(l));
 const pushProduct = p => qUp('Produtos', p.id, productToRow(p));
 const pushMove = m => qUp('Movimentos', m.id, moveToRow(m));
-const pushConfirm = (id, kind, on) => on ? qUp('Confirmacoes', id, { id, kind, at: new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
+const pushConfirm = (id, kind, on, at) => on ? qUp('Confirmacoes', id, { id, kind, at: at || new Date().toISOString().slice(0, 10) }) : qDel('Confirmacoes', id);
 const pushCfg = () => qCfg(cfgToKv(S.cfg));
 // várias linhas de uma vez (ex.: baixa automática de centenas de vendas) sem regravar o cache a cada uma
 function qUpMany(t, items) { if (!items.length) return; items.forEach(([key, row]) => { Cloud.queue[t + '|' + key] = { t, op: 'upsert', key, row, auto: AUTO }; }); afterChange(); }

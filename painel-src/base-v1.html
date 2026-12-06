@@ -262,7 +262,7 @@ function parseMatrix(m){
     rev:ix('receita por produtos'),sur:ix('receita por acrescimo'),inst:ix('taxa de parcelamento'),fee:ix('tarifa de venda'),
     shr:ix('receita por envio'),shf:ix('tarifas de envio'),sh2:ix('custo de envio com base'),sh3:ix('custo por diferencas'),
     disc:ix('descontos e bonus'),ref:ix('cancelamentos e reembolsos'),tot:ix('total (brl)'),sku:H.indexOf('sku'),lid:ix('# de anuncio'),
-    tit:ix('titulo do anuncio'),pr:ix('preco unitario'),uf:H.lastIndexOf('estado'),env:ix('forma de entrega'),ads:ix('venda por publicidade'),clm:ix('reclamacao aberta')};
+    tit:ix('titulo do anuncio'),pr:ix('preco unitario'),uf:H.lastIndexOf('estado'),env:ix('forma de entrega'),ship:ix('identificador do envio'),ads:ix('venda por publicidade'),clm:ix('reclamacao aberta')};
   c.id=H.findIndex(x=>/^n.{0,3} de venda/.test(x));
   const miss=['id','data','st','un','rev','fee','tot'].filter(k=>c[k]<0);
   if(miss.length)throw new Error('Colunas obrigatórias ausentes: '+miss.join(', '));
@@ -275,7 +275,7 @@ function parseMatrix(m){
     raw.push({id,day:dt.day,ts:dt.ts,st:String(g(r,'st')||'').trim(),units:num(g(r,'un')),rev:num(g(r,'rev')),sur:num(g(r,'sur')),inst:num(g(r,'inst')),
       fee:Math.abs(num(g(r,'fee'))),shr:Math.abs(num(g(r,'shr'))),shf:Math.abs(num(g(r,'shf')))+Math.abs(num(g(r,'sh2')))+Math.abs(num(g(r,'sh3'))),
       disc:num(g(r,'disc')),ref:num(g(r,'ref')),tot:num(g(r,'tot')),sku:String(g(r,'sku')||'').trim(),lid:String(g(r,'lid')||'').trim(),
-      title:String(g(r,'tit')||'').replace(/\s+/g,' ').trim(),price:num(g(r,'pr')),uf:String(g(r,'uf')||'').trim(),env:String(g(r,'env')||'').trim(),
+      title:String(g(r,'tit')||'').replace(/\s+/g,' ').trim(),price:num(g(r,'pr')),uf:String(g(r,'uf')||'').trim(),env:String(g(r,'env')||'').trim(),ship:String(g(r,'ship')||'').replace(/\D/g,''),
       ads:/^sim/i.test(String(g(r,'ads')).trim())?1:0,clm:/^sim/i.test(String(g(r,'clm')).trim())?1:0,pack:0});
   }
   // pacotes com vários produtos: a linha-cabeçalho traz o dinheiro e as linhas seguintes trazem os itens
@@ -288,7 +288,7 @@ function parseMatrix(m){
       if(kids.length===n&&n>0){
         const w=kids.map(k=>(k.price||0)*(k.units||1));const sw=sum(w,v=>v)||kids.length;
         kids.forEach((k,q)=>{const f=(sum(w,v=>v)?w[q]:1)/sw;
-          k.rev=r2(x.rev*f);k.sur=r2(x.sur*f);k.inst=r2(x.inst*f);k.fee=r2(x.fee*f);k.shr=r2(x.shr*f);k.shf=r2(x.shf*f);k.disc=r2(x.disc*f);k.ref=r2(x.ref*f);k.tot=r2(x.tot*f);k.pack=1;k.env=k.env||x.env;k.uf=k.uf||x.uf;});
+          k.rev=r2(x.rev*f);k.sur=r2(x.sur*f);k.inst=r2(x.inst*f);k.fee=r2(x.fee*f);k.shr=r2(x.shr*f);k.shf=r2(x.shf*f);k.disc=r2(x.disc*f);k.ref=r2(x.ref*f);k.tot=r2(x.tot*f);k.pack=1;k.env=k.env||x.env;k.ship=k.ship||x.ship;k.uf=k.uf||x.uf;});
         out.push(...kids);packs++;i+=n;continue;
       }
     }

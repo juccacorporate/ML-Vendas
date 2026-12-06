@@ -89,7 +89,7 @@ function readFile(file) {
     fr.readAsArrayBuffer(file);
   });
 }
-const SAME_F = ['st', 'units', 'rev', 'fee', 'shr', 'shf', 'tot', 'disc', 'ref', 'sur', 'inst', 'lid', 'title'];
+const SAME_F = ['ship', 'st', 'units', 'rev', 'fee', 'shr', 'shf', 'tot', 'disc', 'ref', 'sur', 'inst', 'lid', 'title'];
 async function onSales(file) {
   S.ui.err = ''; S.ui.preview = null; S.ui.msg1 = '';
   try {
@@ -103,17 +103,54 @@ async function onSales(file) {
   } catch (e) { S.ui.err = e.message; }
   render(true);
 }
+// Relatório de Liberações do Mercado Pago: cada venda com "Pagamento" liberado vira recebida (lucro realizado).
+// Ligação: ID DO ENVIO (= "Identificador do envio" do relatório de vendas); se faltar, ID DO PEDIDO / PACOTE = N.º de venda.
+function parseRelease(m) {
+  const h = m.findIndex((r, i) => i < 12 && (r || []).some(c => norm(c) === 'id do pedido') && (r || []).some(c => norm(c) === 'descricao'));
+  if (h < 0) return null;
+  const H = m[h].map(norm), ix = n => H.indexOf(n);
+  const c = { rel: ix('data de liberacao'), desc: ix('descricao'), cr: ix('valor liquido creditado'), db: ix('valor liquido debitado'), ped: ix('id do pedido'), env: ix('id do envio'), pac: ix('id do pacote') };
+  const dig = v => String(v == null ? '' : v).replace(/\D/g, '');
+  const G = {};
+  for (const r of m.slice(h + 1)) {
+    const ped = dig(r[c.ped]), env = c.env >= 0 ? dig(r[c.env]) : '', pac = c.pac >= 0 ? dig(r[c.pac]) : '';
+    if (!ped && !env) continue;
+    const key = env || ped, d = norm(r[c.desc]);
+    const g = G[key] || (G[key] = { key, env, ped, pac, pays: 0, rel: '', net: 0 });
+    if (d === 'pagamento' || d === 'frete' || d === 'devolucao de dinheiro' || d === 'mediacao') g.net += num(r[c.cr]) - num(r[c.db]);
+    if (d === 'pagamento' && num(r[c.cr]) > 0) { g.pays++; const dt = String(r[c.rel] || '').slice(0, 10); if (dt > g.rel) g.rel = dt; }
+  }
+  return Object.values(G);
+}
 async function onRecv(file) {
   S.ui.msg2 = '';
   try {
-    const sheets = await readFile(file), ids = new Set(S.lines.map(l => l.id)); let found = 0, rel = 0;
-    for (const sh of sheets) for (const row of sh.m) {
-      const txt = norm(row.join(' '));
-      const idm = (row.map(String).join(' ').match(/\d{13,20}/g) || []).filter(i => ids.has(i));
-      if (!idm.length) continue; found++;
-      if (/libera|disponivel|pago|aprovado/.test(txt) && !/cancel|estorn|devol|reembols/.test(txt)) { idm.forEach(i => { if (!S.recv[i]) { S.recv[i] = 1; pushConfirm(i, 'recv', true); } }); rel++; }
+    const sheets = await readFile(file); let grp = null;
+    for (const sh of sheets) { grp = parseRelease(sh.m); if (grp) break; }
+    if (!grp) throw new Error('Esse arquivo não parece ser o relatório de Liberações do Mercado Pago (não achei as colunas "ID DO PEDIDO" e "DESCRIÇÃO"). Em Mercado Pago › Relatórios › Liberações, gere e baixe o relatório.');
+    const byShip = {}, byId = {}, ex = new Map(E.map(x => [x.id, x]));
+    S.lines.forEach(l => { if (l.ship) (byShip[l.ship] = byShip[l.ship] || []).push(l); (byId[l.id] = byId[l.id] || []).push(l); });
+    let ok = 0, ja = 0, estorno = 0, semVenda = 0, conf = 0, valor = 0; const dif = [];
+    for (const g of grp) {
+      const ls = (g.env && byShip[g.env]) || byId[g.ped] || (g.pac && byId[g.pac]) || null;
+      if (!ls) { if (g.pays) semVenda++; continue; }
+      if (!g.pays) continue;
+      if (g.net <= 0.01) { estorno++; continue; } // o dinheiro foi devolvido ao comprador: não conta como recebido
+      const ids = ls.map(l => l.id), esp = ids.reduce((s, i) => s + ((ex.get(i) || {}).tot || 0), 0);
+      if (ids.some(i => (ex.get(i) || {}).refunded)) { conf++; continue; }
+      let novo = false; ids.forEach(i => { if (!S.recv[i]) { S.recv[i] = 1; pushConfirm(i, 'recv', true, g.rel); novo = true; } });
+      if (novo) ok++; else ja++;
+      valor += g.net;
+      if (Math.abs(esp - g.net) > 0.05) dif.push(Math.abs(esp - g.net));
     }
-    S.ui.msg2 = found ? `${found} linha(s) com número de venda conhecido; ${rel} marcada(s) como liberada(s) e agora contam como lucro realizado.` : 'Não encontrei números de venda conhecidos nessa planilha. Se o formato for diferente, me envie um exemplo para ajustar a leitura.';
+    const dr = grp.map(g => g.rel).filter(Boolean).sort();
+    const rs = [`Relatório lido: ${grp.length} venda(s) com movimento${dr.length ? ' · liberações de ' + dbry(dr[0]) + ' a ' + dbry(dr[dr.length - 1]) : ''}.`,
+      `${ok} venda(s) liberada(s) marcadas agora como recebidas (${ja} já estavam), total líquido ${brl(valor)}.`];
+    if (estorno) rs.push(`${estorno} com o dinheiro devolvido ao comprador: não contam como recebidas.`);
+    if (conf) rs.push(`${conf} aparecem como canceladas/devolvidas no painel, mas o Mercado Pago liberou o dinheiro: confira.`);
+    if (dif.length) rs.push(`${dif.length} com valor liberado diferente do total do relatório de vendas, em geral mediação ou devolução parcial (soma das diferenças ${brl(dif.reduce((a, b) => a + b, 0))}).`);
+    if (semVenda) rs.push(`${semVenda} liberação(ões) sem venda no painel (vendas anteriores a 29/06 ou ID do envio ainda não gravado: importe de novo o relatório de vendas).`);
+    S.ui.msg2 = rs.join('\n');
     cacheSave();
   } catch (e) { S.ui.msg2 = e.message; }
   render(true);
