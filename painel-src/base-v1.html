@@ -360,6 +360,7 @@ function range(){
   if(u.period==='hoje')return [a,a];
   if(u.period==='7d')return [dadd(a,-6),a];
   if(u.period==='30d')return [dadd(a,-29),a];
+  if(u.period==='60d')return [dadd(a,-59),a];
   if(u.period==='90d')return [dadd(a,-89),a];
   if(u.period==='custom'&&u.from&&u.to)return u.from<=u.to?[u.from,u.to]:[u.to,u.from];
   const days=E.map(x=>x.day);return [days.reduce((m,d)=>d<m?d:m,a),a];
@@ -469,7 +470,7 @@ document.addEventListener('mousemove',e=>{
 
 /* ====================== componentes ====================== */
 const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no Controle de estoque: não entra em faturamento nem lucro">Ignorada · sem produto</span>':x.bucket==='perda'?'<span class="chip bad">Perda</span>'
-  :x.bucket==='real'?`<span class="chip good" title="${x.manual?'Confirmado por você (OK) ou pela planilha de recebimentos':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.manual?'Concluída · confirmada':'Concluída · 30 dias'}</span>`
+  :x.bucket==='real'?(x.isRecv?`<span class="chip good" title="O relatório de Liberações do Mercado Pago mostra este dinheiro na sua conta${x.recvAt?' desde '+dbry(x.recvAt):''}">Dinheiro liberado${x.recvAt?' · '+dbr(x.recvAt):''}</span>`:`<span class="chip good" title="${x.okd?'Confirmado por você (OK)':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.okd?'Concluída · confirmada':'Concluída · 30 dias'}</span>`)
   :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
 function memo(x){
   const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,...(x.bonus?[`(+) Bônus de frete Flex pago pelo ML  ${brl(x.bonus)}`]:[]),`= A receber do ML (Total)  ${brl(x.tot)}`];
@@ -626,7 +627,7 @@ function prodDays(arr,pid){
 }
 function filteredSales(){
   const u=S.ui,r=range(),q=norm(u.q);
-  return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='perda'&&(x.refunded||x.risk)))
+  return E.filter(x=>inR(x,r)&&(u.vstatus==='todos'||(u.vstatus==='real'&&x.bucket==='real')||(u.vstatus==='prev'&&x.bucket==='prev')||(u.vstatus==='lib'&&x.isRecv&&x.bucket==='real')||(u.vstatus==='perda'&&(x.refunded||x.risk)))
     &&(!u.vprod||x.pid===u.vprod)&&(!u.venv||x.modo===u.venv)&&(!q||norm(x.id+' '+x.title+' '+x.pname+' '+x.uf+' '+x.st).includes(q)));
 }
 function vVendas(){
@@ -635,7 +636,7 @@ function vVendas(){
   const dk=Object.keys(g).sort().reverse(),openAll=S.ui.open;
   if(S.ui.openInit!==true&&!Object.keys(openAll).length&&dk.length){dk.slice(0,2).forEach(k=>openAll[k]=1)}
   return `<div class="card"><div class="body" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-    <div class="pills">${[['todos','Todas'],['real','Realizadas'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
+    <div class="pills">${[['todos','Todas'],['real','Realizadas'],['lib','Dinheiro liberado'],['prev','Previstas'],['perda','Perdas e atenção']].map(([k,l])=>`<button data-act="ui" data-k="vstatus" data-v="${k}" class="${S.ui.vstatus===k?'on':''}">${l}</button>`).join('')}</div>
     <select id="vprod" data-bind="vprod" style="margin-left:auto"><option value="">Todos os produtos</option>${S.products.map(p=>`<option value="${p.id}" ${S.ui.vprod===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select><select data-bind="venv"><option value="">Todas as formas de envio</option>${MODES.map(k=>`<option ${S.ui.venv===k?'selected':''}>${k}</option>`).join('')}</select></div></div>
   <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div><small>Vendas</small><b class="num">${int(A.n)}</b></div><div><small>Unidades</small><b class="num">${int(A.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(A.rev)}</b></div><div><small>Lucro líquido</small><b class="num">${brl(A.net)}</b></div><div><small>Prejuízos</small><b class="num neg" title="Cancelamentos/devoluções + vendas com lucro negativo">${brl(-A.prej)}</b></div></div>
   <div class="stack">${dk.length?dk.map(k=>{const v=g[k],a=agg(v),op=!!openAll[k],pend=v.filter(x=>x.bucket==='prev').length;return `<div class="day"><button data-act="day" data-k="${k}"><div><b>${dbry(k)}</b> <span class="hint">${wd(k)}</span></div><div class="hide-s"><small>Vendas</small><b class="num">${a.n}</b></div><div class="hide-s"><small>Unidades</small><b class="num">${int(a.units)}</b></div><div><small>Faturamento</small><b class="num">${brl(a.rev)}</b></div><div><small>Lucro do dia</small><b class="num ${a.net<0?'neg':'pos'}">${brl(a.net)}</b></div><span style="transform:rotate(${op?180:0}deg);color:var(--fg-3)">${ico('chev')}</span></button>
@@ -743,7 +744,7 @@ function renderSide(){
 const inRange=x=>inR(x,range());
 function renderTop(){
   const u=S.ui,rt=ROUTES[u.route];
-  const P=[['hoje','Hoje'],['7d','7 dias'],['30d','30 dias'],['90d','90 dias'],['tudo','Tudo'],['custom','Período']];
+  const P=[['hoje','Hoje'],['7d','7 dias'],['30d','30 dias'],['60d','60 dias'],['90d','90 dias'],['tudo','Tudo'],['custom','Período']];
   const showP=['visao','produtos','vendas'].includes(u.route);
   $('#top').innerHTML=`<h1>${ico(rt[1],18)}${rt[0]}</h1>
   ${u.route==='vendas'?`<div class="search">${ico('search',15)}<input id="q" type="text" placeholder="Buscar venda, produto ou estado…" value="${esc(u.q)}" data-bind="q"></div>`:''}

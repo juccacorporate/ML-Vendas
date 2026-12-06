@@ -134,7 +134,7 @@ function compute() {
     const aged = ddiff(anchor, l.day) >= 30;
     const bucket = ign ? 'ign' : refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
     const left = Math.max(0, ddiff(rel, anchor));
-    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, aged, bucket, ign, modo, bonus, flexPay, shp, liq,
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, recvAt: (typeof S.recv[l.id] === 'string' ? S.recv[l.id] : ''), isRecv: !!S.recv[l.id], aged, bucket, ign, modo, bonus, flexPay, shp, liq,
       noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
@@ -147,6 +147,7 @@ function range() {
   if (u.period === 'hoje') return [a, a];
   if (u.period === '7d') return [dadd(a, -6), a];
   if (u.period === '30d') return [dadd(a, -29), a];
+  if (u.period === '60d') return [dadd(a, -59), a];
   if (u.period === '90d') return [dadd(a, -89), a];
   if (u.period === 'custom' && u.from && u.to) return u.from <= u.to ? [u.from, u.to] : [u.to, u.from];
   return [E.first || a, a];

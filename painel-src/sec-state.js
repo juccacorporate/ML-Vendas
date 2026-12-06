@@ -134,7 +134,7 @@ async function cloudLoad(opts = {}) {
     const t = j.tables || {};
     const cl = { lines: (t.Vendas || []).map(rowToLine).filter(l => l.id && l.day), products: (t.Produtos || []).map(rowToProduct), moves: (t.Movimentos || []).map(rowToMove), ok: {}, recv: {}, auto: {}, cfg: rowsToCfg(t.Config || []) };
     cl.cfgU = {}; (t.Config || []).forEach(r => { cl.cfgU[String(r.key)] = String(r.updatedAt || ''); });
-    (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = 1; else if (c.kind === 'auto') cl.auto[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
+    (t.Confirmacoes || []).forEach(c => { if (c.kind === 'recv') cl.recv[String(c.id)] = String(c.at || '') || 1; else if (c.kind === 'auto') cl.auto[String(c.id)] = 1; else cl.ok[String(c.id)] = 1; });
     const firstRead = !Cloud.loaded, extra = { lines: [], products: [], moves: [], conf: [] };
     if (firstRead) { // primeira leitura neste navegador: o que só existe aqui é mantido e enviado (nunca descartado)
       const has = (arr, id) => arr.some(x => x.id === id);
