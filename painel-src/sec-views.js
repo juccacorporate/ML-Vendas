@@ -294,6 +294,11 @@ function vImportar() {
     ${S.ui.msg2 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg2).replace(/\n/g, '<br>')}</div></div>` : ''}
     <p class="hint" style="margin:0">Vendas confirmadas hoje: ${int(Object.keys(S.recv).length)} por recebimentos · ${int(Object.keys(S.ok).length)} por OK manual.</p>
   </div></section></div>
+  <section class="card"><header><h3>${ico('cash')}Custo de publicidade (ADS)</h3><span class="chip">sem API</span></header><div class="body stack">
+    <label class="drop" id="drop4"><b>Arraste o relatório "Faturamento do Mercado Livre" (.xlsx)</b><span>Faturamento › fatura › Relatórios. A tarifa de Product Ads de cada dia é repartida entre os anúncios que venderam por publicidade naquele dia e entra no lucro final, ACOS e TACOS.</span><input type="file" id="f4" accept=".xlsx,.xls,.csv" hidden></label>
+    ${S.ui.msg4 ? `<div class="alert ok">${ico('check')}<div>${esc(S.ui.msg4).replace(/\n/g, '<br>')}</div></div>` : ''}
+    <p class="hint" style="margin:0">Linhas de ADS na planilha: ${int((S.ads || []).length)}. Importar de novo o mesmo período só atualiza os valores.</p>
+  </div></section>
   <section class="card"><header><h3>${ico('tag')}Lista de produtos</h3><span class="chip">opcional</span></header><div class="body stack">
     <label class="drop" id="drop3"><b>Arraste a lista de produtos (.xlsx) aqui</b><span>Procura colunas de nome, custo de compra, estoque e IDs de anúncio (MLB…). Atualiza produtos que já existem e cria os novos.</span><input type="file" id="f3" accept=".xlsx,.xls,.csv" hidden></label>
     ${S.ui.err3 ? `<div class="alert bad">${ico('warn')}<div>${esc(S.ui.err3)}</div></div>` : ''}

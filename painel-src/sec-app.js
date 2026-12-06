@@ -155,6 +155,48 @@ async function onRecv(file) {
   } catch (e) { S.ui.msg2 = e.message; }
   render(true);
 }
+// Custo de publicidade a partir do relatório "Faturamento do Mercado Livre" (Tarifas › Relatórios), sem API.
+// O relatório traz a tarifa de Product Ads por dia e campanha (não por anúncio). O painel reparte o custo do dia
+// entre os anúncios que tiveram venda por publicidade naquele dia (coluna "Venda por publicidade"), na proporção da receita.
+function parseAdsFee(m) {
+  const h = m.findIndex((r, i) => i < 15 && (r || []).some(c => norm(c) === 'detalhe') && (r || []).some(c => norm(c) === 'valor da tarifa'));
+  if (h < 0) return null;
+  const H = m[h].map(norm), cd = H.indexOf('data da tarifa'), cdet = H.indexOf('detalhe'), cv = H.indexOf('valor da tarifa');
+  const out = {};
+  for (const r of m.slice(h + 1)) {
+    const det = norm(r[cdet]); if (!/(campanha de publicidade|product ads)/.test(det)) continue;
+    const dt = parseDate(r[cd]); if (!dt) continue;
+    const v = Math.abs(num(r[cv])) * (/^cancelamento/.test(det) ? -1 : 1);
+    out[dt.day] = r2((out[dt.day] || 0) + v);
+  }
+  return out;
+}
+async function onAdsFee(file) {
+  S.ui.msg4 = '';
+  try {
+    const sheets = await readFile(file); let cost = null;
+    for (const sh of sheets) { cost = parseAdsFee(sh.m); if (cost) break; }
+    if (!cost) throw new Error('Esse arquivo não parece ser o relatório "Faturamento do Mercado Livre" (não achei as colunas "Detalhe" e "Valor da tarifa"). Em Faturamento › fatura › Relatórios, baixe "Faturamento do Mercado Livre".');
+    const days = Object.keys(cost).sort(); if (!days.length) throw new Error('O relatório não tem tarifa de publicidade (Product Ads) no período.');
+    const items = []; let total = 0, sem = 0;
+    days.forEach(d => {
+      const adv = S.lines.filter(l => l.day === d && l.ads && !l.cancel && num(l.tot) > 0 && l.lid);
+      const by = {}; adv.forEach(l => { const k = String(l.lid).toUpperCase(); const o = by[k] || (by[k] = { rev: 0, un: 0 }); o.rev += num(l.rev); o.un += num(l.units); });
+      const ks = Object.keys(by), tr = ks.reduce((s, k) => s + by[k].rev, 0);
+      total += cost[d];
+      if (!ks.length || tr <= 0) { sem += cost[d]; items.push([d + '|grp:fatura', { id: d + '|grp:fatura', day: d, lid: '', cost: cost[d], clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp: 'fatura', grp: 'fatura' }]); return; }
+      ks.forEach(k => { const c = r2(cost[d] * by[k].rev / tr); items.push([d + '|' + k, { id: d + '|' + k, day: d, lid: k, cost: c, clicks: 0, prints: 0, damt: r2(by[k].rev), iamt: 0, dun: by[k].un, iun: 0, camp: 'fatura', grp: '' }]); });
+    });
+    const keep = new Map((S.ads || []).map(a => [a.day + '|' + (a.lid || 'grp:fatura'), a]));
+    items.forEach(([id, row]) => { keep.set(row.day + '|' + (row.lid || 'grp:fatura'), rowToAds(row)); });
+    S.ads = [...keep.values()];
+    qUpMany('Ads', items);
+    const rec = S.lines.filter(l => l.ads && days.includes(l.day) && num(l.tot) > 0).reduce((s, l) => s + num(l.rev), 0);
+    S.ui.msg4 = `Relatório lido: ${days.length} dia(s) com tarifa de publicidade (${dbry(days[0])} a ${dbry(days[days.length - 1])}), total ${brl(total)}.\nRepartido por anúncio nas vendas feitas por publicidade (receita atribuída ${brl(rec)}, ACOS ${rec > 0 ? pc(total / rec) : '—'}).` + (sem ? `\n${brl(sem)} em dias sem venda por publicidade ficaram como custo sem anúncio.` : '');
+    cacheSave();
+  } catch (e) { S.ui.msg4 = e.message; }
+  render(true);
+}
 async function onCatalog(file) {
   S.ui.err3 = ''; S.ui.catPreview = null; S.ui.msg3 = '';
   try {
@@ -177,7 +219,7 @@ async function onCatalog(file) {
   render(true);
 }
 function bindDrops() {
-  [['drop1', 'f1', onSales], ['drop2', 'f2', onRecv], ['drop3', 'f3', onCatalog]].forEach(([d, f, fn]) => {
+  [['drop1', 'f1', onSales], ['drop2', 'f2', onRecv], ['drop3', 'f3', onCatalog], ['drop4', 'f4', onAdsFee]].forEach(([d, f, fn]) => {
     const dz = document.getElementById(d), fi = document.getElementById(f); if (!dz) return;
     fi.addEventListener('change', () => { if (fi.files[0]) fn(fi.files[0]); });
     ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
