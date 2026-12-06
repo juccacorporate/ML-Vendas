@@ -50,7 +50,7 @@ function renderSide() {
 const inRange = x => inR(x, range());
 function renderTop() {
   const u = S.ui, rt = ROUTES[u.route];
-  const P = [['hoje', 'Hoje'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['tudo', 'Tudo'], ['custom', 'Período']];
+  const P = [['hoje', 'Hoje'], ['7d', '7 dias'], ['30d', '30 dias'], ['60d', '60 dias'], ['90d', '90 dias'], ['tudo', 'Tudo'], ['custom', 'Período']];
   const showP = ['visao', 'produtos', 'vendas'].includes(u.route);
   $('#top').innerHTML = `<h1>${ico(rt[1], 18)}${rt[0]}</h1>
   ${u.route === 'vendas' ? `<div class="search">${ico('search', 15)}<input id="q" type="text" placeholder="Buscar venda, produto ou estado…" value="${esc(u.q)}" data-bind="q"></div>` : ''}
@@ -138,7 +138,7 @@ async function onRecv(file) {
       if (g.net <= 0.01) { estorno++; continue; } // o dinheiro foi devolvido ao comprador: não conta como recebido
       const ids = ls.map(l => l.id), esp = ids.reduce((s, i) => s + ((ex.get(i) || {}).tot || 0), 0);
       if (ids.some(i => (ex.get(i) || {}).refunded)) { conf++; continue; }
-      let novo = false; ids.forEach(i => { if (!S.recv[i]) { S.recv[i] = 1; pushConfirm(i, 'recv', true, g.rel); novo = true; } });
+      let novo = false; ids.forEach(i => { if (!S.recv[i]) { S.recv[i] = g.rel || 1; pushConfirm(i, 'recv', true, g.rel); novo = true; } });
       if (novo) ok++; else ja++;
       valor += g.net;
       if (Math.abs(esp - g.net) > 0.05) dif.push(Math.abs(esp - g.net));
