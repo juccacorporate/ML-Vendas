@@ -1,6 +1,6 @@
 ---
 name: atualizar-vendas
-description: Atualiza o Painel ML de uma vez com tudo que vem do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza tudo", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "atualiza o ADS", "atualiza as liberações / entrada de dinheiro", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os três downloads e as três importações, nesta ordem: (1) Excel de vendas da Central de vendedores, (2) relatório de Liberações do Mercado Pago (dinheiro já na conta) e (3) ADS: sincronizar a API de Publicidade pelo painel (e, só se a API falhar, o relatório "Faturamento do Mercado Livre" da fatura). Depois lê o estoque do Full, concilia Full × vendas e entrega um relatório único.
+description: Atualiza o Painel ML de uma vez com tudo que vem do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza tudo", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "atualiza o ADS", "atualiza as liberações / entrada de dinheiro", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os três downloads e as três importações, nesta ordem: (1) Excel de vendas da Central de vendedores, (2) relatório de Liberações do Mercado Pago (dinheiro já na conta) e (3) ADS: sincronizar a API de Publicidade pelo painel e, em seguida, importar as faturas "Faturamento do Mercado Livre" dos últimos 90 dias para fechar o custo de cada dia no centavo. Depois lê o estoque do Full, concilia Full × vendas e entrega um relatório único.
 ---
 
 # Atualizar o Painel ML: vendas, entrada de dinheiro e ADS
@@ -10,7 +10,7 @@ O pedido do usuário ("atualiza o software", "atualiza a planilha de vendas") j�
 **Ordem fixa (os três downloads sempre acontecem, mesmo que o usuário cite só um deles):**
 1. Excel de vendas (Mercado Livre) → importar no painel (passos 1 a 8 abaixo).
 2. Relatório de Liberações (Mercado Pago) → importar em Recebimentos (seção "Liberações").
-3. ADS: clicar em "Sincronizar ADS agora" no card Mercado Livre da tela Planilha (API; seção "ADS pela API"). A fatura vira só plano B/conferência.
+3. ADS: "Sincronizar ADS agora" (API, custo por anúncio) e depois importar as faturas dos últimos 90 dias em "Custo de publicidade (ADS)", que lança o ajuste para o total de cada dia bater com a fatura (seções "ADS pela API" e "ADS pela fatura").
 4. Estoque do Full (Mercado Livre) → conciliar (seção "Estoque do Full").
 5. Relatório final único, em português (seção "Relatório final").
 Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3 min) logo depois de pedir o Excel de vendas e baixe as faturas enquanto espera; importe cada um quando ficar pronto, mas **sempre importe as vendas primeiro**: as liberações ligam pelo ID do envio gravado na venda e o ADS é repartido entre as vendas por publicidade de cada dia.
@@ -62,15 +62,16 @@ Importe as VENDAS antes: o painel liga pelo ID do envio guardado na venda. Se a 
 4. Apague `lib-tmp.xlsx`. Feche a aba que você abriu.
 
 ## ADS pela API: SEMPRE, depois das vendas (custo por anúncio e por dia)
-O app do ML está conectado (07/12/2026). Em `#planilha`, card "Mercado Livre: custo de publicidade (ADS)", clique em **Sincronizar ADS agora** (rebusca os 3 últimos dias e continua o histórico; pode levar 1 a 3 min; se a mensagem disser que já está rodando, espere). Confira "Última sincronia" e `S.ads` (recarregue a página para ler a planilha). **NÃO importe a fatura por cima**: ela lança a tarifa 1 dia depois do consumo e sobrescreveria o custo real da API. Se aparecer "Mercado Livre não conectado" ou erro de permissão, avise o usuário (o sócio precisa reconectar) e só então use a fatura abaixo como plano B.
+O app do ML está conectado (07/12/2026). Em `#planilha`, card "Mercado Livre: custo de publicidade (ADS)", clique em **Sincronizar ADS agora** (rebusca os 3 últimos dias e continua o histórico; pode levar 1 a 3 min; se a mensagem disser que já está rodando, espere). Confira "Última sincronia" e `S.ads` (recarregue a página para ler a planilha). Depois, **sempre importe as faturas** (próxima seção): elas fecham o total de cada dia no centavo sem apagar o custo por anúncio da API. Se aparecer "Mercado Livre não conectado" ou erro de permissão, avise o usuário (o sócio precisa reconectar) e use só a fatura (rateio).
 
-## ADS pela fatura (plano B, só se a API falhar)
-O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads. O painel soma por dia (cancelamentos de tarifa subtraem) e reparte o custo do dia entre os anúncios que venderam por publicidade naquele dia, proporcional à receita (estimativa por anúncio; o total do dia é exato). Este caminho é o plano B: a API já está conectada.
-1. **Quais faturas:** a fatura fecha no dia **15** de cada mês e cobre do dia 16 do mês anterior ao dia 15. Baixe as que cobrem os **últimos 60 dias**: em geral a fatura **aberta** (do mês corrente, fecha dia 15 do próximo mês se hoje > 15) e as duas anteriores. Se a do mês ainda não fechou, ela traz os dias até ontem e é atualizada depois: reimportar resolve.
+## ADS pela fatura: SEMPRE, depois de sincronizar a API (fecha o custo de cada dia no centavo)
+A tarifa de Product Ads entra na fatura no dia SEGUINTE ao consumo (API do dia D = fatura do dia D+1); o painel já converte isso. Nos dias que a API cobre (hoje ~2,5 meses para trás), o custo por anúncio da API é mantido e entra uma linha "ajuste" (sem produto) com a diferença para a fatura. Nos dias sem dados da API, o painel reparte o custo da fatura entre os anúncios com venda por publicidade.
+O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads (cancelamentos subtraem).
+1. **Quais faturas:** a fatura fecha no dia **15** de cada mês e cobre do dia 16 do mês anterior ao dia 15. Baixe as que cobrem os **últimos 90 dias**: a fatura **aberta** (do mês corrente) e as **três anteriores** (4 arquivos, contíguos; importe do mais antigo para o mais novo). Se a do mês ainda não fechou, ela traz os dias até ontem e é atualizada depois: reimportar resolve.
 2. **Abrir:** `https://vendedores.mercadolivre.com.br/billing/detail/AAAAMMDD?fromSummary=true`, com AAAAMMDD = data de fechamento (dia 15 do mês da fatura; ex.: `20261215` = fatura de dezembro, dias 16/11 a 15/12). Se a URL não abrir, vá por Faturamento › Minhas faturas e clique na fatura.
 3. **Baixar:** aba **Relatórios** → botão **Baixar** ao lado de "Faturamento do Mercado Livre". Cai em Downloads como `Relatorio_Faturamento_MercadoLivre_<Mes>AAAA.xlsx` (só o mais novo de cada mês interessa).
 4. **Importar:** copie cada arquivo para a raiz do repo como `fat-tmp-1.xlsx`, `fat-tmp-2.xlsx`… (gitignored). Em `#importar`, card **"Custo de publicidade (ADS)"**, faça `file_upload` no input "Arraste o relatório Faturamento do Mercado Livre" (`#f4`), **um arquivo por vez**. A página redesenha após cada importação: faça `find` de novo antes do próximo upload.
-5. **Conferir** (via `javascript_tool`): `S.ui.msg4` (dias, período, total, ACOS), `S.ads.length` e `Object.keys(Cloud.queue).length` até chegar a 0 (= salvo na planilha). Se a mensagem disser "custo sem anúncio", são dias com ADS sem venda por publicidade (normal, entra no total).
+5. **Conferir** (via `javascript_tool`): `S.ui.msg4` (dias, período, total da fatura, quanto veio da API, ajuste total e maior ajuste), `S.ads.length` e `Object.keys(Cloud.queue).length` até chegar a 0 (= salvo na planilha). Depois recarregue a página e confira que a soma de `S.ads` por dia é igual ao total da fatura (dia D = tarifa do dia D+1) nos dias fechados. Ajuste grande (mais de R$ 5 num dia) ou dias sem API antes do histórico: registre no relatório. O dia de ontem e hoje ainda não têm fatura: ficam só com a API.
 6. Apague os `fat-tmp-*.xlsx`.
 
 ## Como o sistema se interliga (explique assim se perguntarem)
@@ -106,7 +107,7 @@ O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads
 ## Relatório final (um só, em português)
 - **Vendas:** período, linhas lidas, novas, atualizadas, iguais; total no ML × painel (pacotes viram N linhas).
 - **Entrada de dinheiro:** liberadas agora, já estavam, devolvidas, canceladas no painel mas pagas, valor diferente, sem venda; período do relatório.
-- **ADS:** dias importados (de–até), total gasto, ACOS, e o que ainda falta (dias depois do último fechamento que só entram quando a fatura atualizar).
+- **ADS:** dias cobertos pela API e pela fatura (de–até), total gasto, ajuste total para a fatura (e o maior dia), ACOS/TACOS, e o que ainda falta (hoje/ontem só têm API até a fatura lançar).
 - **Full:** tabela da conciliação.
 - **Números do painel nos últimos 30 dias** (Visão geral): faturamento, lucro líquido, ADS, lucro final (− ADS), TACOS.
 - O que não deu para fazer e por quê (login pedido, relatório demorando etc.).

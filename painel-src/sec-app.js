@@ -173,31 +173,48 @@ function parseAdsFee(m) {
   }
   return out;
 }
+const adsRowId = a => a.day + '|' + (a.lid || 'grp:' + (a.grp || 'fatura'));
+const adsIsApi = a => !!a.camp && a.camp !== 'fatura' && a.camp !== 'ajuste';
+/* Fatura × API. A fatura lança a tarifa no dia SEGUINTE ao consumo (a API do dia D bate com a fatura do dia D+1), então o custo do dia D
+   é a tarifa lançada em D+1. Nos dias em que a API trouxe o custo por anúncio, ele fica como está e só entra uma linha "ajuste" (grp:ajuste, sem produto)
+   com a diferença para a fatura, para o total do dia bater com a fatura no centavo. Onde a API não tem dados (antes do histórico dela), o custo do dia é
+   rateado entre os anúncios com venda por publicidade, como antes. */
 async function onAdsFee(file) {
   S.ui.msg4 = '';
   try {
-    const sheets = await readFile(file); let cost = null;
-    for (const sh of sheets) { cost = parseAdsFee(sh.m); if (cost) break; }
-    if (!cost) throw new Error('Esse arquivo não parece ser o relatório "Faturamento do Mercado Livre" (não achei as colunas "Detalhe" e "Valor da tarifa"). Em Faturamento › fatura › Relatórios, baixe "Faturamento do Mercado Livre".');
+    const sheets = await readFile(file); let fee = null;
+    for (const sh of sheets) { fee = parseAdsFee(sh.m); if (fee) break; }
+    if (!fee) throw new Error('Esse arquivo não parece ser o relatório "Faturamento do Mercado Livre" (não achei as colunas "Detalhe" e "Valor da tarifa"). Em Faturamento › fatura › Relatórios, baixe "Faturamento do Mercado Livre".');
+    const cost = {}; Object.keys(fee).forEach(f => { const d = dadd(f, -1); cost[d] = r2((cost[d] || 0) + fee[f]); });
     const days = Object.keys(cost).sort(); if (!days.length) throw new Error('O relatório não tem tarifa de publicidade (Product Ads) no período.');
-    const items = []; let total = 0, sem = 0;
+    const apiSum = {}; (S.ads || []).forEach(a => { if (adsIsApi(a)) apiSum[a.day] = r2((apiSum[a.day] || 0) + a.cost); });
+    const items = []; let total = 0, viaApi = 0, viaRateio = 0, sem = 0, ajTot = 0, ajMax = 0, ajDia = '';
+    const zero = (id, day, lid, grp, camp) => ({ id, day, lid, cost: 0, clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp, grp });
     days.forEach(d => {
+      total += cost[d];
+      if (apiSum[d] > 0) {   // a API cobre o dia: só o ajuste para a fatura
+        const aj = r2(cost[d] - apiSum[d]); viaApi += cost[d]; ajTot += aj; if (Math.abs(aj) > Math.abs(ajMax)) { ajMax = aj; ajDia = d; }
+        items.push([d + '|grp:ajuste', { ...zero(d + '|grp:ajuste', d, '', 'ajuste', 'ajuste'), cost: aj }]);
+        return;
+      }
       const adv = S.lines.filter(l => l.day === d && l.ads && !l.cancel && num(l.tot) > 0 && l.lid);
       const by = {}; adv.forEach(l => { const k = String(l.lid).toUpperCase(); const o = by[k] || (by[k] = { rev: 0, un: 0 }); o.rev += num(l.rev); o.un += num(l.units); });
       const ks = Object.keys(by), tr = ks.reduce((s, k) => s + by[k].rev, 0);
-      total += cost[d];
-      if (!ks.length || tr <= 0) { sem += cost[d]; items.push([d + '|grp:fatura', { id: d + '|grp:fatura', day: d, lid: '', cost: cost[d], clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp: 'fatura', grp: 'fatura' }]); return; }
-      ks.forEach(k => { const c = r2(cost[d] * by[k].rev / tr); items.push([d + '|' + k, { id: d + '|' + k, day: d, lid: k, cost: c, clicks: 0, prints: 0, damt: r2(by[k].rev), iamt: 0, dun: by[k].un, iun: 0, camp: 'fatura', grp: '' }]); });
+      viaRateio += cost[d];
+      if (!ks.length || tr <= 0) { sem += cost[d]; items.push([d + '|grp:fatura', { ...zero(d + '|grp:fatura', d, '', 'fatura', 'fatura'), cost: cost[d] }]); return; }
+      ks.forEach(k => { const c = r2(cost[d] * by[k].rev / tr); items.push([d + '|' + k, { ...zero(d + '|' + k, d, k, '', 'fatura'), cost: c, damt: r2(by[k].rev), dun: by[k].un }]); });
     });
-    // reimportar muda a divisão: linhas da fatura desses dias que não existem mais viram custo 0 (nunca apaga)
-    const novas = new Set(items.map(([id]) => id));
-    (S.ads || []).forEach(a => { if (!a.clicks && !a.prints && cost[a.day] != null && !novas.has(a.day + '|' + (a.lid || 'grp:fatura')) && (a.cost || a.damt)) items.push([a.day + '|' + (a.lid || 'grp:fatura'), { id: a.day + '|' + (a.lid || 'grp:fatura'), day: a.day, lid: a.lid || '', cost: 0, clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0, camp: 'fatura', grp: a.grp || '' }]); });
-    const keep = new Map((S.ads || []).map(a => [a.day + '|' + (a.lid || 'grp:fatura'), a]));
-    items.forEach(([id, row]) => { keep.set(row.day + '|' + (row.lid || 'grp:fatura'), rowToAds(row)); });
+    // reimportar muda a divisão (e corrige a importação antiga, que usava o dia do lançamento): linhas de fatura/ajuste que não existem mais viram custo 0 (nunca apaga)
+    const novas = new Set(items.map(([id]) => id)), lo = days[0], hi = dadd(days[days.length - 1], 1);
+    (S.ads || []).forEach(a => { if ((a.camp === 'fatura' || a.camp === 'ajuste') && a.day >= lo && a.day <= hi && (a.cost || a.damt) && !novas.has(adsRowId(a))) items.push([adsRowId(a), zero(adsRowId(a), a.day, a.lid || '', a.grp || '', a.camp)]); });
+    const keep = new Map((S.ads || []).map(a => [adsRowId(a), a]));
+    items.forEach(([id, row]) => { keep.set(id, rowToAds(row)); });
     S.ads = [...keep.values()];
     qUpMany('Ads', items);
     const rec = S.lines.filter(l => l.ads && days.includes(l.day) && num(l.tot) > 0).reduce((s, l) => s + num(l.rev), 0);
-    S.ui.msg4 = `Relatório lido: ${days.length} dia(s) com tarifa de publicidade (${dbry(days[0])} a ${dbry(days[days.length - 1])}), total ${brl(total)}.\nRepartido por anúncio nas vendas feitas por publicidade (receita atribuída ${brl(rec)}, ACOS ${rec > 0 ? pc(total / rec) : '—'}).` + (sem ? `\n${brl(sem)} em dias sem venda por publicidade ficaram como custo sem anúncio.` : '');
+    S.ui.msg4 = `Fatura lida: ${days.length} dia(s) de consumo (${dbry(days[0])} a ${dbry(days[days.length - 1])}), total ${brl(total)} (a tarifa é lançada no dia seguinte ao consumo).\n`
+      + (viaApi ? `${brl(viaApi)} em dias que a API cobre: custo por anúncio mantido da API; ajuste total de ${brl(ajTot)} para bater com a fatura${ajMax ? ` (maior em ${dbry(ajDia)}: ${brl(ajMax)})` : ''}.\n` : '')
+      + (viaRateio ? `${brl(viaRateio)} em dias sem dados da API: repartido nos anúncios com venda por publicidade (receita atribuída ${brl(rec)}, ACOS ${rec > 0 ? pc(viaRateio / rec) : '—'}).` : '') + (sem ? `\n${brl(sem)} em dias sem venda por publicidade ficaram como custo sem anúncio.` : '');
     cacheSave();
   } catch (e) { S.ui.msg4 = e.message; }
   render(true);

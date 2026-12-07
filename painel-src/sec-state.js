@@ -30,7 +30,7 @@ function rowToProduct(r) {
 const productToRow = p => ({ id: p.id, key: p.key || '', name: p.name, cost: p.cost, stock: p.stock, min: p.min, every: p.every || 0, lead: p.lead || 0, cover: p.cover || 0, listings: p.listings.join('|'), archived: p.archived || 0 });
 const rowToMove = r => ({ id: String(r.id), pid: String(r.pid), date: String(r.date || '').slice(0, 10), type: String(r.type || 'compra'), qty: numv(r.qty), cost: numv(r.cost), note: String(r.note || ''), _u: String(r.updatedAt || '') });
 // publicidade (aba Ads, preenchida só pela sincronia do Mercado Livre no script): custo por anúncio e dia
-const rowToAds = r => ({ day: String(r.day || '').slice(0, 10), lid: String(r.lid || '').toUpperCase(), cost: numv(r.cost), clicks: numv(r.clicks), prints: numv(r.prints), damt: numv(r.damt), iamt: numv(r.iamt), dun: numv(r.dun), iun: numv(r.iun) });
+const rowToAds = r => ({ day: String(r.day || '').slice(0, 10), lid: String(r.lid || '').toUpperCase(), cost: numv(r.cost), clicks: numv(r.clicks), prints: numv(r.prints), damt: numv(r.damt), iamt: numv(r.iamt), dun: numv(r.dun), iun: numv(r.iun), camp: String(r.camp || ''), grp: String(r.grp || '') });
 const moveToRow = m => ({ id: m.id, pid: m.pid, date: m.date, type: m.type, qty: m.qty, cost: m.cost, note: m.note || '' });
 function rowsToCfg(rows) {
   const c = defaultCfg();
