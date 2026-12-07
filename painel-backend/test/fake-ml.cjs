@@ -32,7 +32,7 @@ function fakeMl(o = {}) {
       const res = m[1] === 'C1' ? [{ ad_group_id: 'G1', metrics: { cost: gcost('G1', d), clicks: 3, prints: 100, direct_amount: 40, indirect_amount: 5, direct_units_quantity: 1, indirect_units_quantity: 0 } },
         { ad_group_id: 'G9', metrics: { cost: 0, clicks: 0 } }]
         : [{ ad_group_id: 'G2', metrics: { cost: gcost('G2', d), clicks: 7, prints: 300, direct_amount: 0, indirect_amount: 0 } }];
-      return { code: 200, body: { date: d, results: res } };
+      return { code: 200, body: [{ date: d, results: res }] }; // formato real: lista de blocos por dia
     }
     m = url.match(/\/product_ads\/ad_groups\/(G\d)\/ads\?/);
     if (m) {
