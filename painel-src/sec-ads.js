@@ -55,6 +55,19 @@ function adsAdvice(st) {
   const ord = { pause: 0, down: 1, up: 2, stock: 3, watch: 4, test: 5 };
   return out.sort((a, b) => (ord[a.k] - ord[b.k]) || (b.gain - a.gain));
 }
+
+// plano de impulso: onde e quanto subir o ADS, com a condição de estoque (considera o que está a caminho, digitado na tela)
+function adsPlan(st) {
+  const inc = S.ui.adsIn || {}, COVER = 21, out = [];
+  st.list.forEach(x => {
+    if (!x.p || x.ratio == null || x.ratio > 0.6 || !(x.clicks >= 60 || x.un >= 8) || x.cpd <= 0) return;
+    const be = x.be, acos = x.acos, add = Math.max(3, x.cpd * 0.5), m = Math.min(be * 0.7, Math.max(acos * 1.2, Math.min(acos * 1.8, be * 0.7)));
+    const tgt = Math.min(be * 0.5, Math.max(acos * 1.4, acos + 0.03)), sales = add / m, un = x.price > 0 ? sales / x.price : 0, net = add * (be / m - 1);
+    const have = x.stock + (+inc[x.pid] || 0), need = (x.pace + un) * COVER, short = Math.max(0, Math.ceil(need - have)), dAfter = x.pace + un > 0 ? have / (x.pace + un) : null;
+    out.push({ x, acos, be, tgt, add, m, sales, un, net: net * 30, have, short, dAfter, now: short === 0 || (dAfter != null && dAfter >= 14), stop: be * 0.8 });
+  });
+  return out.sort((a, b) => b.net - a.net);
+}
 function vAds() {
   if (!hasAds()) return `<section class="card"><header><h3>${ico('pie')}Consultor de ADS</h3></header><div class="body"><p class="hint" style="margin:0">Ainda não há custo de publicidade. Conecte o Mercado Livre em Planilha › Mercado Livre (ADS) ou importe a fatura, e este painel passa a analisar o seu ADS.</p></div></section>`;
   // o ADS de hoje só entra amanhã: o período termina no último dia com custo, para não diluir a média
@@ -85,6 +98,14 @@ function vAds() {
   const avgPrice = safeDiv(A.rev, A.units), sAdd = M > 0 ? X / (M / 100) : 0, netB = sAdd * be, simNet = netB - X, simUn = avgPrice > 0 ? sAdd / avgPrice : 0;
   const totUn = sum(st.list, x => x.pace), totStock = sum(st.list, x => x.stock), covNow = totUn > 0 ? totStock / totUn : null, covAfter = totUn + simUn > 0 ? totStock / (totUn + simUn) : null;
   const R = { pause: ['bad', 'x'], down: ['bad', 'warn'], watch: ['warn', 'warn'], up: ['', 'trend'], stock: ['warn', 'box'], test: ['', 'bolt'] };
+  const plan = adsPlan(st), pNow = plan.filter(q => q.now), pWait = plan.filter(q => !q.now), addNow = sum(pNow, q => q.add), netNow = sum(pNow, q => q.net), netWait = sum(pWait, q => q.net);
+  const planCard = q => { const nm = esc(q.x.p.name), inc = (S.ui.adsIn || {})[q.x.pid] || '';
+    return `<div class="rz-rec ${q.now ? '' : 'warn'}">${ico(q.now ? 'trend' : 'box', 18)}<div style="flex:1"><b>${nm}</b> · ${q.now ? 'pode subir agora' : 'suba depois de repor ' + int(q.short) + ' un.'}<br>
+      Hoje: ACOS ${pc(q.acos)} (equilíbrio ${pc(q.be)}), gasto de ${brl(q.x.cpd)} por dia e ${q.x.pace ? nf2.format(q.x.pace) : '0'} un./dia.<br>
+      <b>Eu faria:</b> subir o ACOS-alvo para ~${pc(q.tgt)} e o orçamento em ~${brl(q.add)}/dia (total ~${brl(q.x.cpd + q.add)}/dia). Esperado: +${nf2.format(q.un)} un./dia e ~${brl(q.net)} a mais de lucro líquido por mês, com o dinheiro extra a ~${pc(q.m)} de ACOS.<br>
+      Estoque: ${int(q.x.stock)} un. em mãos${inc ? ' + ' + int(+inc) + ' a caminho' : ''}; com o ADS extra dura ~${q.dAfter == null ? '—' : int(q.dAfter)} dias${q.short ? ` e faltam ${int(q.short)} un. para fechar ${21} dias de cobertura` : ''}.
+      <br><span class="hint">Se o ACOS dessa semana passar de ${pc(q.stop)}, volto o alvo ao passo anterior. <label>A caminho (un.) <input type="number" min="0" step="1" value="${inc}" data-bind="adsin" data-id="${q.x.pid}" style="width:84px"></label></span></div></div>`; };
+  const planHead = !plan.length ? 'Nenhum produto tem folga e dados suficientes para eu recomendar subir o ADS agora.' : `Minha recomendação: ${pNow.length ? `subir já o ADS de ${pNow.map(q => esc(q.x.p.name.replace(/^Kit 144 Xuxinha Rabicó · /, ''))).join(', ')} (+${brl(addNow)}/dia no total, ~${brl(netNow)} a mais de lucro líquido por mês)` : 'ainda não subir o ADS'}${pWait.length ? `${pNow.length ? '; e ' : ': '}preparar ${pWait.map(q => esc(q.x.p.name.replace(/^Kit 144 Xuxinha Rabicó · /, ''))).join(', ')} (reposição primeiro; depois ~${brl(netWait)} por mês)` : ''}.`;
   const rec = adv.map(a => `<div class="rz-rec ${R[a.k][0]}">${ico(R[a.k][1] === 'x' ? 'warn' : R[a.k][1], 18)}<div><b>${a.title}</b><br>${esc(a.text)}</div></div>`).join('');
   const totGain = sum(adv.filter(a => a.k === 'up' || a.k === 'down' || a.k === 'pause'), a => a.gain);
   const rowsT = st.list.map(x => {
@@ -103,6 +124,11 @@ function vAds() {
       <div><small>Lucro líquido no bolso (− ADS)</small><b class="num ${A.final < 0 ? 'neg' : 'pos'}">${brl(A.final)}</b><small>TACOS ${pc(A.tacos)}</small></div>
     </div>
     <p class="hint" style="margin:0">Últimos 14 dias: ADS ${brl(a14.cost)} · ACOS ${pc(a14.acos)} · vendas por ADS ${brl(a14.amt)}. Quinzena anterior: ADS ${brl(b14.cost)} · ACOS ${pc(b14.acos)} · vendas por ADS ${brl(b14.amt)}.</p>
+  </div></section>
+  <section class="card"><header><h3>${ico('trend')}Minha recomendação para impulsionar</h3><span class="hint">com base nos últimos dados reais e no estoque</span></header><div class="body stack">
+    <div class="rz-rec">${ico('bolt', 20)}<div><b>${planHead}</b><br>${plan.length ? 'A régua: o ACOS-alvo sobe em degraus, o dinheiro extra rende menos que o já investido, e eu só empurro o que o estoque aguenta. O ganho abaixo é uma estimativa com ACOS marginal de ' + pc(plan[0].m) + '.' : ''}</div></div>
+    ${plan.map(planCard).join('')}
+    <div class="hint" style="line-height:1.55"><b>Como aplicar (no Mercado Livre › Publicidade › Product Ads):</b> 1) mexa só no ACOS-alvo da campanha, em degraus de 3 a 4 pontos, um produto por vez; 2) se o gasto diário já fica bem abaixo do orçamento e o ACOS fica colado no alvo, o freio é o alvo, não o orçamento; 3) espere 7 dias inteiros antes de decidir; 4) não pause campanha que está dando lucro (ela perde o aprendizado); 5) volte o degrau se o ACOS da semana passar do limite acima. Informe em "A caminho" o que está chegando ao Full para eu contar na cobertura.</div>
   </div></section>
   <section class="card"><header><h3>${ico('bolt')}O que eu faria agora</h3><span class="hint">${adv.length ? adv.length + ' recomendação(ões)' : ''}${totGain > 0 ? ' · impacto estimado de ' + brl(totGain) + '/mês no lucro líquido' : ''}</span></header><div class="body stack">
     ${rec || '<p class="hint" style="margin:0">Nenhuma recomendação forte para o período: o ADS está estável. Amplie o período para ver mais dados.</p>'}

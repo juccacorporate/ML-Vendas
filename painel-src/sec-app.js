@@ -540,6 +540,7 @@ document.addEventListener('change', e => {
   switch (b) {
     case 'vprod': u.vprod = v; break;
     case 'venv': u.venv = v; break;
+    case 'adsin': { u.adsIn = u.adsIn || {}; u.adsIn[t.dataset.id] = Math.max(0, +v || 0); break; }
     case 'adsx': u.adsX = v === '' ? '' : Math.max(0, +v || 0); break;
     case 'adsm': u.adsM = v === '' ? '' : Math.max(1, +v || 1); break;
     case 'from': u.from = v; break;
