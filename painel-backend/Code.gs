@@ -485,12 +485,13 @@ function mlFetch_(path, ver, tok, what) {
   return mlJson_(UrlFetchApp.fetch(ML_API + path, mlReq_(path, ver, tok)), what);
 }
 
-function mlFetchAll_(paths, ver, tok, what) {
+function mlFetchAll_(paths, ver, tok, what, soft) {
   var out = [];
   for (var i = 0; i < paths.length; i += 20) {
     var chunk = paths.slice(i, i + 20);
     var rs = UrlFetchApp.fetchAll(chunk.map(function (p) { return mlReq_(p, ver, tok); }));
-    rs.forEach(function (r) { out.push(mlJson_(r, what)); });
+    // soft: grupo apagado no ML (404) vira null em vez de derrubar a sincronia inteira
+    rs.forEach(function (r) { out.push(soft && r.getResponseCode() === 404 ? null : mlJson_(r, what)); });
   }
   return out;
 }
@@ -544,7 +545,7 @@ function adsGroupMap_() {
 function adsGroupInfo_(tok, ids, map) {
   var miss = ids.filter(function (g) { return !map[g]; });
   if (!miss.length) return;
-  var res = mlFetchAll_(miss.map(function (g) { return '/advertising/MLB/product_ads/ad_groups/' + g; }), 2, tok, 'grupos de anúncios');
+  var res = mlFetchAll_(miss.map(function (g) { return '/advertising/MLB/product_ads/ad_groups/' + g; }), 2, tok, 'grupos de anúncios', true);
   res.forEach(function (j, i) {
     var t = String((j && (j.ad_group_type || j.type)) || '').toUpperCase();
     var ext = String((j && j.ad_group_external_id) || '');
@@ -582,7 +583,7 @@ function adsDay_(tok, camps, day, gmap) {
     else multi.push(g);
   });
   if (multi.length) {
-    var ads = mlFetchAll_(multi.map(function (g) { return '/advertising/MLB/product_ads/ad_groups/' + g.gid + '/ads' + q + '&limit=100'; }), 2, tok, 'anúncios do grupo');
+    var ads = mlFetchAll_(multi.map(function (g) { return '/advertising/MLB/product_ads/ad_groups/' + g.gid + '/ads' + q + '&limit=100'; }), 2, tok, 'anúncios do grupo', true);
     ads.forEach(function (j, i) {
       var g = multi[i], got = 0;
       adsList_(j).forEach(function (a) {
