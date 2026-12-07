@@ -284,21 +284,23 @@ const FULL_LABEL = { ruptura: ['Full sem estoque', 'bad'], comprar: ['Enviar ao 
 const CASA_LABEL = { ruptura: ['Flex sem estoque', 'bad'], comprar: ['Comprar p/ Flex', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Flex ok', 'good'], semgiro: ['Sem giro no Flex', ''] };
 function channelPlan(p, sk, W, L, C, z) {
   const serF = daily(p.id, W, null, x => x.modo === 'Full'), serC = daily(p.id, W, null, x => x.modo !== 'Full');
-  const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21;
+  const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21, aFlex = S.cfg.alertFlex || 5, aFull = S.cfg.alertFull == null ? 5 : S.cfg.alertFull;
   const muF = mean(serF), sdF = stdev(serF), muC = mean(serC), sdC = stdev(serC);
-  const ssF = z * sdF * Math.sqrt(Lf), ropF = muF * Lf + ssF, targetF = muF * (Lf + Cf) + ssF;
-  const ssC = z * sdC * Math.sqrt(L), ropC = muC * L + ssC, targetC = muC * (L + C) + ssC;
+  // Gatilhos: Flex avisa quando faltam aFlex dias de estoque no ritmo do Flex; Full repõe a METADE do mês de venda do produto
+  // e avisa quando faltam aFull dias (no ritmo do Full) para o estoque do Full chegar a essa metade. Mês = saída total do produto (Full + Flex).
+  const lotF = Math.ceil((muF + muC) * 15), ssF = z * sdF * Math.sqrt(Lf), ropF = lotF + muF * aFull, targetF = muF * 30;
+  const ssC = z * sdC * Math.sqrt(L), ropC = muC * aFlex, targetC = muC * (L + C) + ssC;
   const on = sk.usesFull;
-  const needF = on && muF > 0 ? Math.max(0, Math.ceil(targetF - sk.full)) : 0;
+  const needF = on && muF > 0 && sk.full <= ropF ? lotF : 0;
   const sendMax = Math.max(0, Math.floor(sk.casa - Math.ceil(muC * Lf))); // não deixa o Flex sem produto enquanto o envio viaja
   const send = Math.min(needF, sendMax), casaAfter = sk.casa - send;
   const horizon = muF * (L + C) + ssF;
   const buy = on ? Math.max(0, Math.ceil(targetC + horizon - sk.casa - sk.full)) : 0;
   const buyFull = Math.min(buy, Math.max(0, needF - send)), buyCasa = buy - buyFull;
   const dlF = muF > 0 ? Math.max(0, sk.full) / muF : null, dlC = muC > 0 ? Math.max(0, casaAfter) / muC : null;
-  let stF = 'ok'; if (muF <= 0) stF = 'semgiro'; else if (sk.full <= 0) stF = 'ruptura'; else if (sk.full <= ropF) stF = 'comprar'; else if (dlF <= Lf + 7) stF = 'planejar';
-  let stC = 'ok'; if (muC <= 0) stC = 'semgiro'; else if (casaAfter <= 0) stC = 'ruptura'; else if (casaAfter <= ropC) stC = 'comprar'; else if (dlC <= L + 7) stC = 'planejar';
-  return { on, Lf, Cf, muF, sdF, muC, sdC, ssF, ssC, ropF, ropC, targetF, targetC, needF, send, sendMax, buy, buyFull, buyCasa, dlF, dlC, stF, stC, casaAfter };
+  let stF = 'ok'; if (muF <= 0) stF = 'semgiro'; else if (sk.full <= 0) stF = 'ruptura'; else if (sk.full <= ropF) stF = 'comprar';
+  let stC = 'ok'; if (muC <= 0) stC = 'semgiro'; else if (casaAfter <= 0) stC = 'ruptura'; else if (casaAfter <= ropC) stC = 'comprar';
+  return { on, Lf, Cf, aFlex, aFull, lotF, muF, sdF, muC, sdC, ssF, ssC, ropF, ropC, targetF, targetC, needF, send, sendMax, buy, buyFull, buyCasa, dlF, dlC, stF, stC, casaAfter };
 }
 let _stc = null;
 function statsAll() { return _stc || (_stc = statsCompute()); }
@@ -308,13 +310,14 @@ function statsCompute() {
   const list = S.products.filter(p => !isArch(p) && (p.listings.length)).map(p => {
     const ser = daily(p.id, W), mu = mean(ser), sd = stdev(ser);
     const sk = stockOf(p), L = p.lead || S.cfg.lead, C = p.cover || S.cfg.cover;
-    const ss = z * sd * Math.sqrt(L), rop = mu * L + ss;
+    const ss = z * sd * Math.sqrt(L);
     const t14 = mean(ser.slice(-14)), p14 = ser.length >= 28 ? mean(ser.slice(-28, -14)) : null;
     const trend = p14 && p14 > 0 ? t14 / p14 - 1 : null;
     const daysLeft = mu > 0 ? Math.max(0, sk.stock) / mu : null;
     const target = mu * (L + C) + ss;
     let sugg = mu > 0 ? Math.max(0, Math.ceil(target - sk.stock)) : 0;
     const ch = channelPlan(p, sk, W, L, C, z);
+    const rop = ch.on ? ch.ropC + ch.ropF : mu * ch.aFlex; // sem Full: avisa quando faltam N dias de estoque
     if (ch.on) sugg = ch.buy; // com Full ativo, a compra é a soma das necessidades da casa e do Full
     if (sugg > 0 && p.every > 0) sugg = Math.ceil(sugg / p.every) * p.every;
     const profit = sum(E.filter(x => x.pid === p.id && x.day > dadd(E.anchor, -W)), x => x.profit);
@@ -323,9 +326,9 @@ function statsCompute() {
     const cvw = wk.length >= 3 && mean(wk) > 0 ? stdev(wk) / mean(wk) : null;
     let status = 'ok';
     if (mu <= 0) status = 'semgiro';
+    else if (ch.on) status = [ch.stF, ch.stC].filter(s => s !== 'semgiro').sort((a, b) => URG[a] - URG[b])[0] || 'ok';
     else if (sk.stock <= 0) status = 'ruptura';
     else if (sk.stock <= rop) status = 'comprar';
-    else if (daysLeft != null && daysLeft <= L + 7) status = 'planejar';
     return { p, ch, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
   });
   const tp = sum(list.filter(x => x.profit > 0), x => x.profit) || 1;

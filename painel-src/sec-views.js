@@ -113,9 +113,11 @@ function vEstoque() {
 function repPlan(x) {
   const mu = x.mu, stock = Math.max(0, x.sk.stock);
   if (!(mu > 0)) return null;
-  const lot = x.p.every > 0 ? x.p.every : Math.max(1, Math.ceil(mu * x.C));
-  const cycle = lot / mu;
-  const dOrder = Math.max(0, (stock - x.rop) / mu);
+  const c = x.ch, fullOn = x.sk.usesFull && c && c.muF > 0;
+  // com Full: reposição = metade do mês de venda do Full (a cada ~15 dias); a data é a do canal que chega primeiro ao gatilho
+  const lot = fullOn ? Math.max(1, c.lotF) : x.p.every > 0 ? x.p.every : Math.max(1, Math.ceil(mu * x.C));
+  const cycle = fullOn ? lot / c.muF : lot / mu;
+  const dOrder = x.sk.usesFull && c ? Math.min(...[[c.muC, x.sk.casa, c.ropC], [c.muF, x.sk.full, c.ropF]].filter(h => h[0] > 0).map(h => Math.max(0, (Math.max(0, h[1]) - h[2]) / h[0])), 1e9) : Math.max(0, (stock - x.rop) / mu);
   const orders = []; for (let d = dOrder; d <= 90 && orders.length < 40; d += cycle) orders.push(d);
   return { lot, cycle, dOrder, orders, n30: orders.filter(d => d <= 30).length, cost: lot * x.p.cost, daysLeft: stock / mu };
 }
@@ -145,6 +147,7 @@ function orderTip(x, a, d, i) {
       + '</div>';
   });
   o += `<div class="tp-f">Quantidade = vendas/dia × dias − saldo (sem folga de segurança).${cost > 0 && tot30 > 0 ? ` Para 30 dias no total: <b>${int(tot30)} un. ≈ ${brl(tot30 * cost)}</b>.` : ''}`
+    + (on && c.lotF > 0 && flag.some(h => h.k === 'f') ? `<br>Reposição do Full (metade do mês): <b>${int(c.lotF)} un.</b>` : '')
     + (d < 1 && on && c.send > 0 ? `<br>Do Flex dá para mandar ao Full agora: <b>${int(c.send)} un.</b>` : '')
     + (d < 1 && x.sugg > 0 ? `<br>A análise sugere comprar <b>${int(x.sugg)} un.</b>${on ? ` (Full ${int(c.buyFull)} · Flex ${int(c.buyCasa)})` : ''} considerando prazo e cobertura.` : '')
     + '</div>';
@@ -208,7 +211,7 @@ function meetingView(st) {
     <div><h4 style="margin:4px 0 8px;font-size:13px">Linha do tempo dos próximos ${H} dias <span class="hint">(barra = quanto o estoque atual dura · losango = quando fazer cada pedido)</span></h4>${gantt}</div>
     <div class="rz-cards">${cards}</div>
     ${idle.length ? `<p class="hint" style="margin:0">Sem saída nos últimos ${W} dias: ${idle.map(x => esc(x.p.name) + (x.sk.stock > 0 ? ' (' + int(x.sk.stock) + ' un. paradas)' : '')).join(' · ')}.</p>` : ''}
-    <p class="hint" style="margin:0">Como as contas são feitas: ritmo = média de unidades por dia na janela escolhida. "Repor a cada" = tamanho do pedido ÷ ritmo. O tamanho do pedido é o lote de recompra do produto (Controle de estoque) ou, se não houver, o suficiente para ${S.cfg.cover} dias. A data do pedido é quando o estoque chega ao ponto de pedido (ritmo × prazo do fornecedor + folga de segurança).</p>
+    <p class="hint" style="margin:0">Como as contas são feitas: ritmo = média de unidades por dia na janela escolhida. "Repor a cada" = tamanho do pedido ÷ ritmo. O tamanho do pedido é o lote de recompra do produto (Controle de estoque) ou, se não houver, o suficiente para ${S.cfg.cover} dias. Sem Full, o aviso de pedido vem quando faltam ${S.cfg.alertFlex || 5} dias de estoque. Com Full: o Flex avisa nos mesmos ${S.cfg.alertFlex || 5} dias; o Full repõe a metade do mês de venda do produto e avisa quando faltam ${S.cfg.alertFull == null ? 5 : S.cfg.alertFull} dias para o estoque dele chegar a essa metade.</p>
   </div></section>`;
 }
 
@@ -238,7 +241,8 @@ function vEstatistica() {
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Comprar para cobrir (dias)<input type="number" min="1" max="365" class="small-in" value="${S.cfg.cover}" data-bind="cfg_cover"></label>
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Nível de serviço<select data-bind="cfg_service">${[90, 95, 98].map(v => `<option value="${v}" ${S.cfg.service === v ? 'selected' : ''}>${v}% (folga de segurança)</option>`).join('')}</select></label>
     <label class="hint" style="display:flex;flex-direction:column;gap:4px">Prazo p/ o Full receber (dias)<input type="number" min="1" max="90" class="small-in" value="${S.cfg.leadFull || 10}" data-bind="cfg_leadFull"></label>
-    <label class="hint" style="display:flex;flex-direction:column;gap:4px">Manter no Full (dias)<input type="number" min="1" max="180" class="small-in" value="${S.cfg.coverFull || 21}" data-bind="cfg_coverFull"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px" title="Avisa para repor o Flex quando o estoque de casa durar essa quantidade de dias ou menos">Alerta Flex (dias de estoque)<input type="number" min="1" max="60" class="small-in" value="${S.cfg.alertFlex || 5}" data-bind="cfg_alertFlex"></label>
+    <label class="hint" style="display:flex;flex-direction:column;gap:4px" title="O Full repõe a metade do mês de venda. Avisa quando faltam esses dias para o estoque do Full chegar a essa metade">Alerta Full (dias antes da metade)<input type="number" min="0" max="30" class="small-in" value="${S.cfg.alertFull == null ? 5 : S.cfg.alertFull}" data-bind="cfg_alertFull"></label>
     <span class="hint" style="margin-left:auto;max-width:420px">A análise usa as saídas dos últimos ${st.W} dias${st.W < S.cfg.win ? ' (todo o histórico disponível)' : ''}. Produtos podem ter prazo e cobertura próprios no detalhe.</span></div></section>
   ${meetingView(st)}
   <div class="grid4">
@@ -257,7 +261,7 @@ function vEstatistica() {
     <td class="r">${x.mu > 0 ? int(Math.ceil(x.rop)) : '—'}</td><td class="r"><b>${x.sugg ? int(x.sugg) + ' un.' : '—'}</b>${x.ch.on && (x.sugg || x.ch.send) ? `<div class="hint">${x.ch.send ? 'enviar ao Full ' + int(x.ch.send) + ' · ' : ''}${x.sugg ? 'p/ Full ' + int(x.ch.buyFull) + ' · p/ Flex ' + int(x.ch.buyCasa) : ''}</div>` : ''}</td><td class="r">${x.sugg ? brl(x.cost) : '—'}</td>
     <td><span class="chip ${cl}">${lb}</span></td></tr>`; }).join('')}
   </tbody></table></div>
-  <div class="body"><p class="hint" style="margin:0">Como ler: <b>Ponto de pedido</b> = venda/dia × prazo + folga de segurança (z × desvio × √prazo). <b>Sugestão</b> = quanto comprar para cobrir prazo + ${S.cfg.cover} dias, descontado o saldo${list.some(x => x.p.every) ? ' (arredondada ao lote de recompra do produto)' : ''}. <b>ABC</b>: A gera 80% do lucro, B os 15% seguintes, C o resto. <b>XYZ</b>: X vende de forma estável, Y varia, Z é irregular (variação semanal).</p></div></section>`;
+  <div class="body"><p class="hint" style="margin:0">Como ler: <b>Ponto de pedido</b> = Flex: venda/dia × ${S.cfg.alertFlex || 5} dias (aviso quando restam ${S.cfg.alertFlex || 5} dias de estoque); Full: metade do mês de venda do produto + ${S.cfg.alertFull == null ? 5 : S.cfg.alertFull} dias de saída do Full, e cada reposição do Full é essa metade do mês. <b>Sugestão</b> = quanto comprar para cobrir prazo + ${S.cfg.cover} dias, descontado o saldo${list.some(x => x.p.every) ? ' (arredondada ao lote de recompra do produto)' : ''}. <b>ABC</b>: A gera 80% do lucro, B os 15% seguintes, C o resto. <b>XYZ</b>: X vende de forma estável, Y varia, Z é irregular (variação semanal).</p></div></section>`;
   if (sel) {
     const x = sel, a = E.anchor, W = x.W, labs = []; for (let i = 0; i < W; i++) labs.push(dbr(dadd(a, -(W - 1 - i))));
     const ma = x.ser.map((_, i) => mean(x.ser.slice(Math.max(0, i - 6), i + 1)));
