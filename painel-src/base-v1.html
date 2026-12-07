@@ -482,7 +482,7 @@ document.addEventListener('mousemove',e=>{
 /* ====================== componentes ====================== */
 const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no Controle de estoque: não entra em faturamento nem lucro">Ignorada · sem produto</span>':x.bucket==='perda'?'<span class="chip bad">Perda</span>'
   :x.bucket==='real'?(x.isRecv?`<span class="chip good" title="O relatório de Liberações do Mercado Pago mostra este dinheiro na sua conta${x.recvAt?' desde '+dbry(x.recvAt):''}">Dinheiro liberado${x.recvAt?' · '+dbr(x.recvAt):''}</span>`:`<span class="chip good" title="${x.okd?'Confirmado por você (OK)':'Baixa automática: 30 dias desde a venda (prazo de reembolso do Mercado Livre) sem outra confirmação'}">${x.okd?'Concluída · confirmada':'Concluída · 30 dias'}</span>`)
-  :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`;
+  :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`+(x.est?'<span class="chip" title="O Mercado Livre ainda não calculou a tarifa e o frete desta venda. Estimado pela mediana das vendas do mesmo produto e envio; atualiza sozinho na próxima importação do Excel.">tarifa estimada</span>':'');
 function memo(x){
   const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,...(x.bonus?[`(+) Bônus de frete Flex pago pelo ML  ${brl(x.bonus)}`]:[]),`= A receber do ML (Total)  ${brl(x.tot)}`];
   if(x.flexPay)L.push(`(−) Frete Flex a pagar (bônus do ML repassado)  ${brl(-x.flexPay)}`,`= Fica para você  ${brl(x.liq)}`);
