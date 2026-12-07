@@ -68,6 +68,75 @@ function adsPlan(st) {
   });
   return out.sort((a, b) => b.net - a.net);
 }
+/* ====================== Simulador de curva (clique no gráfico) ======================
+   Modelo: vendas por ADS V(s) = V0·(s/s0)^β, onde s = gasto por dia, (s0, V0) = o ponto de hoje e β (0 a 1) = quanto o dinheiro extra ainda rende
+   (1 = rende igual ao de hoje; 0,5 = para dobrar as vendas é preciso quadruplicar o gasto). Com isso: ACOS médio = s/V, ACOS do próximo real = s/(β·V),
+   lucro no bolso = 30·(V·margem − s). O topo do lucro é onde o ACOS do próximo real encosta no equilíbrio. O β não dá para tirar do histórico diário (custo e venda sobem juntos com o tráfego do dia): é uma premissa (0,6), ajustável no deslizante e a calibrar com testes reais. */
+const ADSC = { x: null, m: null, s: 0, smax: 1, beta: 0.6, have: 0 };
+function adscModel(x, beta, have) {
+  const s0 = x.cpd, a0 = x.acos, V0 = s0 / a0, be = x.be, pr = x.price > 0 ? x.price : 1, p0 = x.pace;
+  const V = s => V0 * Math.pow(Math.max(s, 1e-6) / s0, beta);
+  const m = { s0, a0, V0, be, beta, price: pr, have, V, avg: s => s / V(s), marg: s => s / (beta * V(s)), profit: s => 30 * (V(s) * be - s),
+    cover: s => have / Math.max(0.01, p0 + (V(s) - V0) / pr), pace: s => Math.max(0.01, p0 + (V(s) - V0) / pr) };
+  const at = k => s0 * Math.pow(k * be * beta / a0, 1 / (1 - beta));
+  m.opt = at(1); m.buf = at(ADS_BUF);
+  m.stockMax = s0 * 8; for (let s = s0 * 0.05; s <= s0 * 8; s += s0 * 0.01) if (m.cover(s) < 14) { m.stockMax = s; break; }
+  m.hold = m.stockMax <= s0 * 1.02; m.rec = Math.max(s0, Math.min(m.buf, m.stockMax));
+  return m;
+}
+function adscSetup(x) {
+  const u = S.ui; u.adsCS = u.adsCS || {}; ADSC.x = x; if (!x) { ADSC.m = null; return; }
+  ADSC.beta = u.adsCB != null && u.adsCB !== '' ? +u.adsCB : 0.6;
+  ADSC.have = x.stock + (+(u.adsIn || {})[x.pid] || 0); ADSC.m = adscModel(x, ADSC.beta, ADSC.have);
+  ADSC.smax = Math.max(ADSC.m.s0 * 4, ADSC.m.opt * 1.25);
+  const cur = u.adsCS[x.pid]; ADSC.s = cur > 0 ? Math.min(Math.max(cur, ADSC.smax * 0.02), ADSC.smax) : ADSC.m.rec;
+}
+function adscSvg(w) {
+  const m = ADSC.m; if (!m) return '';
+  const ml = 74, mr = 14, pw = w - ml - mr, smax = ADSC.smax, X = s => ml + s / smax * pw, N = 90, xs = Array.from({ length: N + 1 }, (_, i) => smax * (0.02 + 0.98 * i / N)), s = ADSC.s;
+  const coverCap = Math.max(40, m.cover(m.s0) * 2.2), acHi = Math.max(m.be * 1.6, m.a0 * 1.3);
+  const panels = [
+    { t: 'Lucro no bolso por mês (depois de pagar o ADS)', y0: 20, h: 140, lines: [{ f: m.profit, c: 'var(--accent)' }], tk: niceTicks(Math.min(0, ...xs.map(m.profit)), Math.max(1, ...xs.map(m.profit)), 4), fmt: v => brl(v) },
+    { t: 'ACOS: quanto custa cada R$ 1,00 vendido (médio × do próximo real)', y0: 196, h: 100, lines: [{ f: m.avg, c: 'var(--accent)' }, { f: m.marg, c: 'var(--warn)' }], tk: niceTicks(0, acHi, 4), fmt: v => pc(v), hl: { v: m.be, c: 'var(--bad)', l: 'equilíbrio ' + pc(m.be) } },
+    { t: 'Dias de estoque no ritmo de venda dessa simulação', y0: 332, h: 80, lines: [{ f: m.cover, c: 'var(--good)' }], tk: niceTicks(0, coverCap, 3), fmt: v => nf0.format(v) + ' d', hl: { v: 14, c: 'var(--warn)', l: '14 dias' } }
+  ], H = 440;
+  let o = `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" style="touch-action:none">`;
+  panels.forEach(p => {
+    const lo = p.tk[0], hi = p.tk[p.tk.length - 1], Y = v => p.y0 + p.h - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo) * p.h;
+    o += `<text x="${ml}" y="${p.y0 - 7}" style="font-weight:600">${p.t}</text>`;
+    p.tk.forEach(v => { o += `<line class="gl" x1="${ml}" x2="${w - mr}" y1="${Y(v)}" y2="${Y(v)}" ${v === 0 ? 'stroke-width="1.5"' : 'stroke-dasharray="3 4"'}/><text x="${ml - 7}" y="${Y(v) + 4}" text-anchor="end">${p.fmt(v)}</text>`; });
+    if (m.stockMax < smax) o += `<rect x="${X(m.stockMax)}" y="${p.y0}" width="${w - mr - X(m.stockMax)}" height="${p.h}" fill="var(--bad)" opacity=".08"/>`;
+    if (p.hl) o += `<line x1="${ml}" x2="${w - mr}" y1="${Y(p.hl.v)}" y2="${Y(p.hl.v)}" stroke="${p.hl.c}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${w - mr - 2}" y="${Y(p.hl.v) - 5}" text-anchor="end" style="fill:${p.hl.c}">${p.hl.l}</text>`;
+    [[m.s0, 'var(--fg-3)', 'hoje'], [m.rec, 'var(--good)', 'recomendado']].forEach(([v, c, l]) => { if (v > smax * 0.02 && v < smax) o += `<line x1="${X(v)}" x2="${X(v)}" y1="${p.y0}" y2="${p.y0 + p.h}" stroke="${c}" stroke-width="1.3" stroke-dasharray="4 4"/>` + (p === panels[0] ? `<text x="${X(v) + 4}" y="${p.y0 + 11}" style="fill:${c}">${l}</text>` : ''); });
+    p.lines.forEach(l => { o += `<polyline points="${xs.map(v => X(v).toFixed(1) + ',' + Y(l.f(v)).toFixed(1)).join(' ')}" fill="none" stroke="${l.c}" stroke-width="2.4"/>`; });
+    o += `<line x1="${X(s)}" x2="${X(s)}" y1="${p.y0}" y2="${p.y0 + p.h}" stroke="var(--fg)" stroke-width="1.6"/>`;
+    p.lines.forEach(l => { o += `<circle cx="${X(s)}" cy="${Y(l.f(s))}" r="5" fill="${l.c}" stroke="var(--fg)" stroke-width="1.5"/>`; });
+  });
+  if (m.stockMax < smax) o += `<text x="${Math.min(w - mr - 4, X(m.stockMax) + 6)}" y="${panels[2].y0 + panels[2].h - 6}" style="fill:var(--bad)">estoque curto →</text>`;
+  niceTicks(0, smax, 6).forEach(v => { if (v <= smax) o += `<text x="${X(v)}" y="${H - 8}" text-anchor="middle">R$ ${nf0.format(v)}</text>`; });
+  return o + `<rect class="adsc-hit" x="${ml}" y="0" width="${pw}" height="${H - 30}" fill="transparent" style="cursor:crosshair"/></svg>`;
+}
+function adscOut() {
+  const m = ADSC.m; if (!m) return '';
+  const s = ADSC.s, V = m.V(s), un = V / m.price, avg = s / V, mg = m.marg(s), pf = m.profit(s), pf0 = m.profit(m.s0), cov = m.cover(s), st5 = m.V(s + 5) - V, acStep = st5 > 0 ? 5 / st5 : null;
+  const dU = (V - m.V0) / m.price, dPf = pf - pf0, over = mg >= m.be, low = cov < 14;
+  const tone = over ? 'bad' : low ? 'warn' : '', ico2 = over ? 'warn' : low ? 'box' : 'check';
+  const msg = over ? `Passou do ponto: a partir daqui o último real gasto traz menos de R$ 1,00 de lucro de volta (ACOS do próximo real ${pc(mg)} contra equilíbrio de ${pc(m.be)}). Voltar para ~${brl(Math.min(m.opt, s))} por dia é o teto teórico.`
+    : low ? `A conta fecha, mas o estoque não segura: ~${int(cov)} dias no ritmo simulado. Reponha (campo "A caminho" acima) ou fique abaixo de ${brl(m.stockMax)} por dia.`
+    : Math.abs(s - m.s0) < 0.5 ? 'Este é o ponto de hoje. Clique no gráfico ou arraste para ver o que acontece se gastar mais ou menos.'
+    : `Dentro da zona segura: o último real ainda custa ${pc(mg)} de ACOS (equilíbrio ${pc(m.be)}) e o estoque dura ~${int(cov)} dias.`;
+  const d = (v, f) => (v >= 0 ? '+' : '−') + f(Math.abs(v));
+  return `<div class="rz-rec ${tone}">${ico(ico2, 18)}<div>${msg}</div></div>
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div><small>Gasto com ADS por dia</small><b class="num">${brl(s)}</b><small>${d(s - m.s0, brl)} em relação a hoje</small></div>
+      <div><small>Vendas por ADS por dia</small><b class="num">${brl(V)}</b><small>${nf2.format(un)} un./dia (${d(dU, nf2.format)})</small></div>
+      <div><small>ACOS médio</small><b class="num">${pc(avg)}</b><small>hoje ${pc(m.a0)} · equilíbrio ${pc(m.be)}</small></div>
+      <div><small>ACOS dos próximos R$ 5/dia</small><b class="num ${over ? 'neg' : ''}">${acStep == null ? '—' : pc(acStep)}</b><small>+${brl(st5)} de vendas por dia</small></div>
+      <div><small>Lucro no bolso por mês</small><b class="num ${pf < 0 ? 'neg' : 'pos'}">${brl(pf)}</b><small>${d(dPf, brl)} vs. hoje</small></div>
+      <div><small>Estoque dura</small><b class="num ${low ? 'neg' : ''}">${int(cov)} dias</b><small>${int(ADSC.have)} un. · ${nf2.format(m.pace(s))} un./dia</small></div>
+    </div>`;
+}
+
 function vAds() {
   if (!hasAds()) return `<section class="card"><header><h3>${ico('pie')}Consultor de ADS</h3></header><div class="body"><p class="hint" style="margin:0">Ainda não há custo de publicidade. Conecte o Mercado Livre em Planilha › Mercado Livre (ADS) ou importe a fatura, e este painel passa a analisar o seu ADS.</p></div></section>`;
   // o ADS de hoje só entra amanhã: o período termina no último dia com custo, para não diluir a média
@@ -106,6 +175,8 @@ function vAds() {
       Estoque: ${int(q.x.stock)} un. em mãos${inc ? ' + ' + int(+inc) + ' a caminho' : ''}; com o ADS extra dura ~${q.dAfter == null ? '—' : int(q.dAfter)} dias${q.short ? ` e faltam ${int(q.short)} un. para fechar ${21} dias de cobertura` : ''}.
       <br><span class="hint">Se o ACOS dessa semana passar de ${pc(q.stop)}, volto o alvo ao passo anterior. <label>A caminho (un.) <input type="number" min="0" step="1" value="${inc}" data-bind="adsin" data-id="${q.x.pid}" style="width:84px"></label></span></div></div>`; };
   const planHead = !plan.length ? 'Nenhum produto tem folga e dados suficientes para eu recomendar subir o ADS agora.' : `Minha recomendação: ${pNow.length ? `subir já o ADS de ${pNow.map(q => esc(q.x.p.name.replace(/^Kit 144 Xuxinha Rabicó · /, ''))).join(', ')} (+${brl(addNow)}/dia no total, ~${brl(netNow)} a mais de lucro líquido por mês)` : 'ainda não subir o ADS'}${pWait.length ? `${pNow.length ? '; e ' : ': '}preparar ${pWait.map(q => esc(q.x.p.name.replace(/^Kit 144 Xuxinha Rabicó · /, ''))).join(', ')} (reposição primeiro; depois ~${brl(netWait)} por mês)` : ''}.`;
+  const cands = st.list.filter(x => x.p && x.acos != null && x.be > 0 && x.cpd > 0 && x.amt > 0), selId = cands.some(x => x.pid === u.adsCP) ? u.adsCP : (plan[0] ? plan[0].x.pid : (cands[0] || {}).pid), cx = cands.find(x => x.pid === selId) || null;
+  adscSetup(cx); charts.adsc = w => adscSvg(w);
   const rec = adv.map(a => `<div class="rz-rec ${R[a.k][0]}">${ico(R[a.k][1] === 'x' ? 'warn' : R[a.k][1], 18)}<div><b>${a.title}</b><br>${esc(a.text)}</div></div>`).join('');
   const totGain = sum(adv.filter(a => a.k === 'up' || a.k === 'down' || a.k === 'pause'), a => a.gain);
   const rowsT = st.list.map(x => {
@@ -129,6 +200,18 @@ function vAds() {
     <div class="rz-rec">${ico('bolt', 20)}<div><b>${planHead}</b><br>${plan.length ? 'A régua: o ACOS-alvo sobe em degraus, o dinheiro extra rende menos que o já investido, e eu só empurro o que o estoque aguenta. O ganho abaixo é uma estimativa com ACOS marginal de ' + pc(plan[0].m) + '.' : ''}</div></div>
     ${plan.map(planCard).join('')}
     <div class="hint" style="line-height:1.55"><b>Como aplicar (no Mercado Livre › Publicidade › Product Ads):</b> 1) mexa só no ACOS-alvo da campanha, em degraus de 3 a 4 pontos, um produto por vez; 2) se o gasto diário já fica bem abaixo do orçamento e o ACOS fica colado no alvo, o freio é o alvo, não o orçamento; 3) espere 7 dias inteiros antes de decidir; 4) não pause campanha que está dando lucro (ela perde o aprendizado); 5) volte o degrau se o ACOS da semana passar do limite acima. Informe em "A caminho" o que está chegando ao Full para eu contar na cobertura.</div>
+  </div></section>
+  <section class="card"><header><h3>${ico('calc')}Simulador de curva: clique no gráfico e veja o resultado</h3><span class="hint">${cx ? esc(cx.p.name) : ''}</span></header><div class="body stack">
+    ${cx ? `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:end">
+      <label>Produto<select data-adsc="prod">${cands.map(c => `<option value="${c.pid}" ${c.pid === cx.pid ? 'selected' : ''}>${esc(c.p.name)}</option>`).join('')}</select></label>
+      <label style="min-width:220px">Gasto com ADS por dia<input id="adsc-s" type="range" data-adsc="s" min="${Math.round(ADSC.smax * 0.02)}" max="${Math.round(ADSC.smax)}" step="0.5" value="${ADSC.s}" style="width:100%"></label>
+      <label style="min-width:200px" title="Quanto o dinheiro extra ainda rende. 1 = rende igual ao de hoje; 0,5 = para dobrar as vendas é preciso quadruplicar o gasto.">Retorno do dinheiro extra: <b id="adsc-bl">${nf2.format(ADSC.beta)}</b><input id="adsc-b" type="range" data-adsc="beta" min="20" max="90" step="1" value="${Math.round(ADSC.beta * 100)}" style="width:100%"></label>
+      <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" data-adscb="m5">− R$ 5</button><button class="btn" data-adscb="p5">+ R$ 5</button><button class="btn" data-adscb="hoje">Hoje</button><button class="btn" data-adscb="rec">Recomendado</button><button class="btn" data-adscb="opt">Máx. teórico</button></span>
+    </div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>ACOS médio / lucro</span><span><i style="background:var(--warn)"></i>ACOS do próximo real</span><span><i style="background:var(--bad)"></i>equilíbrio</span><span><i style="background:var(--good,#22c55e)"></i>dias de estoque</span></div>
+    <div class="chart" data-chart="adsc"></div>
+    <div id="adsc-out" class="stack">${adscOut()}</div>
+    <p class="hint" style="margin:0;line-height:1.55"><b>Como ler:</b> o eixo de baixo é o gasto com ADS por dia (em R$); a linha branca é onde você clicou (arraste para andar pela curva); o tracejado cinza é o gasto de hoje e o verde é o que eu recomendo (ACOS do próximo real com folga de 30% sobre o equilíbrio e estoque para pelo menos 14 dias). Mais ADS traz mais venda, mas cada real extra rende menos, então o lucro sobe, chega a um topo e depois cai: o topo é onde a linha laranja encosta na vermelha. A faixa vermelha à direita é onde o estoque não aguenta. O retorno do dinheiro extra (deslizante) é a premissa que mais pesa: 0,60 é prudente e o histórico diário não consegue medir isso (custo e venda sobem juntos com o tráfego do dia). Faça um degrau real no Mercado Livre, espere 7 dias e mexa no deslizante até a curva bater com o ACOS que você viu: aí ela passa a refletir o seu produto. É uma estimativa: ignora vendas orgânicas que o ADS puxa, sazonalidade e concorrência.</p>` : '<p class="hint" style="margin:0">Ainda não há produto com custo e venda de ADS suficientes para simular.</p>'}
   </div></section>
   <section class="card"><header><h3>${ico('bolt')}O que eu faria agora</h3><span class="hint">${adv.length ? adv.length + ' recomendação(ões)' : ''}${totGain > 0 ? ' · impacto estimado de ' + brl(totGain) + '/mês no lucro líquido' : ''}</span></header><div class="body stack">
     ${rec || '<p class="hint" style="margin:0">Nenhuma recomendação forte para o período: o ADS está estável. Amplie o período para ver mais dados.</p>'}
@@ -158,3 +241,34 @@ function vAds() {
   ${st.orphan > 0.5 ? `<div class="body"><p class="hint" style="margin:0">${brl(st.orphan)} de ADS no período não tem anúncio nem venda por publicidade no dia para ratear; conta no total acima, mas não aparece em nenhum produto.</p></div>` : ''}</section>
   </div>`;
 }
+
+// eventos do simulador de curva (clique/arraste no gráfico, deslizantes e botões); atualizam só o gráfico e os números, sem redesenhar a página
+(function () {
+  const redraw = () => {
+    const c = document.querySelector('[data-chart="adsc"]'); if (!c || !ADSC.m) return;
+    c.innerHTML = adscSvg(Math.max(260, Math.floor(c.clientWidth)));
+    const o = document.getElementById('adsc-out'); if (o) o.innerHTML = adscOut();
+    const r = document.getElementById('adsc-s'); if (r && document.activeElement !== r) r.value = ADSC.s;
+    const bl = document.getElementById('adsc-bl'); if (bl) bl.textContent = nf2.format(ADSC.beta);
+  };
+  const setS = s => { if (!ADSC.m) return; ADSC.s = Math.min(Math.max(Math.round(s * 2) / 2, ADSC.smax * 0.02), ADSC.smax); S.ui.adsCS = S.ui.adsCS || {}; S.ui.adsCS[ADSC.x.pid] = ADSC.s; redraw(); };
+  const setB = b => { if (!ADSC.m) return; ADSC.beta = b; S.ui.adsCB = b; ADSC.m = adscModel(ADSC.x, b, ADSC.have); ADSC.smax = Math.max(ADSC.m.s0 * 4, ADSC.m.opt * 1.25); setS(ADSC.s); const sl = document.getElementById('adsc-s'); if (sl) { sl.max = ADSC.smax; sl.value = ADSC.s; } };
+  let drag = null;
+  const fromX = e => { const svg = document.querySelector('[data-chart="adsc"] svg'); if (!svg) return ADSC.s; const r = svg.getBoundingClientRect(), w = svg.width.baseVal.value, px = (e.clientX - r.left) * (w / r.width); return (px - 74) / (w - 74 - 14) * ADSC.smax; };
+  document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.adsc-hit'); if (!h || !ADSC.m) return; drag = true; e.preventDefault(); setS(fromX(e)); });
+  document.addEventListener('pointermove', e => { if (drag) setS(fromX(e)); });
+  const end = () => { if (drag) { drag = null; cacheSave(); } };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  document.addEventListener('input', e => {
+    const t = e.target; if (!t.dataset || !t.dataset.adsc) return;
+    if (t.dataset.adsc === 's') setS(+t.value); else if (t.dataset.adsc === 'beta') setB(+t.value / 100);
+  });
+  document.addEventListener('change', e => {
+    const t = e.target; if (!t.dataset || t.dataset.adsc !== 'prod') return; S.ui.adsCP = t.value; S.ui.adsCB = null; cacheSave(); render(true);
+  });
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-adscb]'); if (!b || !ADSC.m) return; const m = ADSC.m, k = b.dataset.adscb;
+    if (k === 'hoje') setS(m.s0); else if (k === 'rec') setS(m.rec); else if (k === 'opt') setS(m.opt); else if (k === 'm5') setS(ADSC.s - 5); else if (k === 'p5') setS(ADSC.s + 5);
+    cacheSave();
+  });
+})();
