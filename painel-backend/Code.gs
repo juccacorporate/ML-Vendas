@@ -509,7 +509,8 @@ function mlAdvertiser_(tok) {
 
 function adsList_(j) {
   if (!j) return [];
-  if (Array.isArray(j)) return j;
+  // a API real devolve as métricas por dia como lista de blocos [{ date, results: [...] }]: junta os results
+  if (Array.isArray(j)) { var all = []; j.forEach(function (x) { if (x && Array.isArray(x.results)) all = all.concat(x.results); else all.push(x); }); return all; }
   return j.results || j.campaigns || j.ad_groups || j.ads || [];
 }
 
