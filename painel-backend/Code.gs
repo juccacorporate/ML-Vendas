@@ -585,11 +585,16 @@ function adsDay_(tok, camps, day, gmap) {
   if (multi.length) {
     var ads = mlFetchAll_(multi.map(function (g) { return '/advertising/MLB/product_ads/ad_groups/' + g.gid + '/ads' + q + '&limit=100'; }), 2, tok, 'anúncios do grupo', true);
     ads.forEach(function (j, i) {
-      var g = multi[i], got = 0;
-      adsList_(j).forEach(function (a) {
+      var g = multi[i], got = 0, lst = adsList_(j);
+      lst.forEach(function (a) {
         var lid = String(a.item_id || a.id || '').toUpperCase();
         if (/^MLB/.test(lid) && adsMetric_(a, 'cost') > 0) { rows.push(adsRow_(day, lid, a, g.camp, g.gid)); got += adsMetric_(a, 'cost'); }
       });
+      // grupo com um anúncio só (ex.: anúncio já apagado no ML, sem métrica própria): o custo do grupo é desse anúncio
+      if (!got && lst.length === 1) {
+        var l1 = String(lst[0].item_id || lst[0].id || '').toUpperCase();
+        if (/^MLB/.test(l1)) { rows.push(adsRow_(day, l1, g.m, g.camp, g.gid)); return; }
+      }
       // o que não deu para ligar a um anúncio continua contando no total (sem produto)
       var rest = Math.round((adsMetric_(g.m, 'cost') - got) * 100) / 100;
       if (rest > 0.01) rows.push(adsRow_(day, '', { cost: rest }, g.camp, g.gid));
