@@ -1,9 +1,9 @@
 /* ====================== estrutura da página ====================== */
 const ROUTES = {
   visao: ['Visão geral', 'grid', vVisao], produtos: ['Lucro por produto', 'tag', vProdutos], vendas: ['Histórico de vendas', 'list', vVendas], estoque: ['Controle de estoque', 'box', vEstoque],
-  estatistica: ['Estatística e reposição', 'trend', vEstatistica], importar: ['Importe do Mercado Livre', 'up', vImportar], planilha: ['Planilha (banco de dados)', 'cash', vPlanilha], calculadora: ['Calculadora ML', 'calc', vCalc]
+  estatistica: ['Estatística e reposição', 'trend', vEstatistica], ads: ['Consultor de ADS', 'pie', vAds], importar: ['Importe do Mercado Livre', 'up', vImportar], planilha: ['Planilha (banco de dados)', 'cash', vPlanilha], calculadora: ['Calculadora ML', 'calc', vCalc]
 };
-const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
+const HASH = { 'visao-geral': 'visao', produtos: 'produtos', vendas: 'vendas', estoque: 'estoque', estatistica: 'estatistica', ads: 'ads', importar: 'importar', planilha: 'planilha', calculadora: 'calculadora' };
 const HREV = { visao: 'visao-geral' };
 function route() { const h = location.hash.replace('#', ''); return HASH[h] || S.ui.route || 'visao'; }
 // Portão de entrada: sem sessão, pede a senha; com sessão, só mostra os números depois de ler a planilha.
@@ -41,7 +41,7 @@ function renderSide() {
   const item = k => `<a class="nav ${S.ui.route === k ? 'on' : ''}" href="#${HREV[k] || k}">${ico(ROUTES[k][1])}<span>${ROUTES[k][0]}</span>${k === 'estatistica' && statsAll().list.some(x => x.status === 'comprar' || x.status === 'ruptura') ? '<span class="badge">!</span>' : ''}</a>`;
   const dayz = S.lines.map(l => l.day).sort(), withCost = S.products.filter(p => p.cost > 0).length;
   $('#side').innerHTML = `<div class="brand"><i>${ico('bolt', 15)}</i><span>Painel ML</span></div>
-  <div class="grp"><h6>Gestão</h6>${['visao', 'produtos', 'vendas', 'estoque', 'estatistica'].map(item).join('')}</div>
+  <div class="grp"><h6>Gestão</h6>${['visao', 'produtos', 'vendas', 'estoque', 'estatistica', 'ads'].map(item).join('')}</div>
   <div class="grp"><h6>Dados</h6>${['importar', 'planilha', 'calculadora'].map(item).join('')}</div>
   <div class="base"><b>${int(S.lines.length)} linhas de venda</b><span>${dayz.length ? dbr(dayz[0]) + ' a ' + dbr(dayz[dayz.length - 1]) : 'sem vendas ainda'}</span>
   <div class="cstat">${statusHtml()}</div>
@@ -51,7 +51,7 @@ const inRange = x => inR(x, range());
 function renderTop() {
   const u = S.ui, rt = ROUTES[u.route];
   const P = [['hoje', 'Hoje'], ['7d', '7 dias'], ['30d', '30 dias'], ['60d', '60 dias'], ['90d', '90 dias'], ['tudo', 'Tudo'], ['custom', 'Período']];
-  const showP = ['visao', 'produtos', 'vendas'].includes(u.route);
+  const showP = ['visao', 'produtos', 'vendas', 'ads'].includes(u.route);
   $('#top').innerHTML = `<h1>${ico(rt[1], 18)}${rt[0]}</h1>
   ${u.route === 'vendas' ? `<div class="search">${ico('search', 15)}<input id="q" type="text" placeholder="Buscar venda, produto ou estado…" value="${esc(u.q)}" data-bind="q"></div>` : ''}
   ${showP ? `<div class="seg">${P.map(([k, l]) => `<button data-act="ui" data-k="period" data-v="${k}" class="${u.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -540,6 +540,8 @@ document.addEventListener('change', e => {
   switch (b) {
     case 'vprod': u.vprod = v; break;
     case 'venv': u.venv = v; break;
+    case 'adsx': u.adsX = v === '' ? '' : Math.max(0, +v || 0); break;
+    case 'adsm': u.adsM = v === '' ? '' : Math.max(1, +v || 1); break;
     case 'from': u.from = v; break;
     case 'to': u.to = v; break;
     case 'showArch': u.showArch = t.checked; break;
