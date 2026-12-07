@@ -1,0 +1,134 @@
+/* ====================== Consultor de ADS ======================
+   Lê o custo de ADS por anúncio e dia (aba Ads), cruza com as vendas, a margem e o estoque de cada produto e diz onde investir mais, onde segurar e onde parar.
+   Régua: ACOS de equilíbrio = margem de lucro antes do ADS (se o ACOS passar disso, a venda feita pelo anúncio dá prejuízo).
+   Todas as projeções são estimativas com premissas à vista (ACOS marginal, folga de segurança); o ADS extra quase sempre rende menos que o já existente. */
+const ADS_BUF = 0.7;   // folga de segurança: o ACOS do dinheiro extra deve ficar abaixo de 70% do equilíbrio
+function adsStudy(r) {
+  const rows = {}, mk = pid => rows[pid] = rows[pid] || { pid, cost: 0, amt: 0, un: 0, clicks: 0, prints: 0, alloc: 0 };
+  // custo sem anúncio vinculado (ex.: anúncio apagado no ML): rateado, dia a dia, entre os produtos que venderam por publicidade naquele dia
+  const w = {}; E.forEach(x => { if (x.ads && !x.refunded && !x.ign && x.pid && x.day >= r[0] && x.day <= r[1]) { const o = w[x.day] = w[x.day] || {}; o[x.pid] = (o[x.pid] || 0) + x.rev; } });
+  let orphan = 0;
+  ADS.forEach(a => {
+    if (a.day < r[0] || a.day > r[1]) return;
+    const d = a.pid ? null : w[a.day], tot = d ? Object.values(d).reduce((s, v) => s + v, 0) : 0;
+    if (!a.pid && !tot) { orphan += a.cost; return; }
+    (a.pid ? [[a.pid, 1]] : Object.keys(d).map(k => [k, d[k] / tot])).forEach(([pid, f]) => {
+      const o = mk(pid); o.cost += a.cost * f; o.amt += (a.damt + a.iamt) * f; o.un += (a.dun + a.iun) * f; o.clicks += a.clicks * f; o.prints += a.prints * f; if (!a.pid) o.alloc += a.cost * f;
+    });
+  });
+  const days = ddiff(r[1], r[0]) + 1, anchor = E.anchor, d7 = dadd(anchor, -6);
+  const cur = E.filter(x => !x.refunded && !x.ign && x.day >= r[0] && x.day <= r[1]);
+  const by = {}; cur.forEach(x => { const o = by[x.pid] = by[x.pid] || { rev: 0, net: 0, units: 0 }; o.rev += x.rev; o.net += x.profit; o.units += x.units; });
+  const pace = {}; E.forEach(x => { if (!x.refunded && !x.ign && x.day >= d7 && x.day <= anchor) pace[x.pid] = (pace[x.pid] || 0) + x.units / 7; });
+  const list = Object.keys(rows).map(pid => {
+    const o = rows[pid], p = PBY[pid], s = by[pid] || { rev: 0, net: 0, units: 0 }, st = p ? stockOf(p) : { stock: 0 };
+    const margin = safeDiv(s.net, s.rev), acos = o.amt > 0 ? o.cost / o.amt : null, pr = pace[pid] || 0;
+    return { ...o, p, rev: s.rev, net: s.net, units: s.units, margin, acos, be: margin, stock: st.stock || 0, pace: pr, cover: pr > 0 ? (st.stock || 0) / pr : null,
+      price: safeDiv(s.rev, s.units), cpd: o.cost / days, final: s.net - o.cost, ratio: margin > 0 && acos != null ? acos / margin : null, conv: o.clicks > 0 ? o.un / o.clicks : null, cpc: o.clicks > 0 ? o.cost / o.clicks : null };
+  }).sort((a, b) => b.cost - a.cost);
+  return { list, orphan: r2(orphan), days };
+}
+// recomendações por produto (ordenadas por impacto estimado em R$/mês)
+function adsAdvice(st) {
+  const out = [], noAds = new Set(st.list.map(x => x.pid));
+  st.list.forEach(x => {
+    const nm = x.p ? x.p.name : 'Produto', enough = x.clicks >= 60 || x.un >= 8;
+    if (x.cost >= 15 && x.amt <= 0) { out.push({ k: 'pause', x, gain: x.cpd * 30, title: 'Pausar: gasta sem vender', text: `${nm} gastou ${brl(x.cost)} em ADS no período e não teve venda atribuída. Pausar economiza cerca de ${brl(x.cpd * 30)} por mês.` }); return; }
+    if (!x.p || x.ratio == null || !enough) return;
+    if (x.ratio > 1) { const loss = x.cost - x.amt * x.be; out.push({ k: 'down', x, gain: loss / st.days * 30, title: 'Reduzir ou pausar: o ADS passa do equilíbrio', text: `${nm}: ACOS ${pc(x.acos)} contra equilíbrio de ${pc(x.be)}. Cada venda feita pelo anúncio sai com prejuízo. Baixar o ACOS-alvo ou pausar recupera cerca de ${brl(loss / st.days * 30)} por mês.` }); return; }
+    if (x.ratio > 0.75) { out.push({ k: 'watch', x, gain: 0, title: 'Atenção: pouca folga', text: `${nm}: ACOS ${pc(x.acos)} já usa ${pc(x.ratio)} da margem (equilíbrio ${pc(x.be)}). Não aumentar o investimento; se piorar, baixar o ACOS-alvo.` }); return; }
+    // há folga: dá para investir mais, se o estoque aguentar
+    const m = Math.min(x.be * 0.9, Math.max(x.acos * 1.2, Math.min(x.acos * 1.8, x.be * ADS_BUF)));
+    const S = Math.max(5, x.cpd * 0.4), extraSales = S / m, extraUn = x.price > 0 ? extraSales / x.price : 0, net = S * (x.be / m - 1);
+    const after = x.pace + extraUn > 0 ? x.stock / (x.pace + extraUn) : null;
+    if (net * 30 < 20) return;
+    if (after != null && after < 12) out.push({ k: 'stock', x, gain: 0, title: 'Reponha antes de aumentar o ADS', text: `${nm}: ACOS ${pc(x.acos)} (equilíbrio ${pc(x.be)}), bem abaixo do limite, mas o estoque dura ~${int(x.cover || 0)} dias no ritmo atual. Com mais ADS cairia para ~${int(after)} dias. Garanta a reposição (o painel não conta o que já está a caminho do Full) e depois suba o investimento.` });
+    else out.push({ k: 'up', x, gain: net * 30, title: 'Aumentar o investimento', text: `${nm}: ACOS ${pc(x.acos)} contra equilíbrio de ${pc(x.be)}. Suba o ACOS-alvo aos poucos (mirando um ACOS de ${pc(m)} no dinheiro extra) e o orçamento em ~${brl(S)}/dia. Estimativa: +${int(extraUn)} un./dia e cerca de ${brl(net * 30)} a mais de lucro líquido por mês${after != null ? `; o estoque passaria a durar ~${int(after)} dias` : ''}.` });
+  });
+  // produtos que vendem bem, com margem e estoque, e ainda sem ADS
+  const cur = {}; E.forEach(x => { if (!x.refunded && !x.ign && x.pid && x.day >= dadd(E.anchor, -29)) { const o = cur[x.pid] = cur[x.pid] || { rev: 0, net: 0, units: 0 }; o.rev += x.rev; o.net += x.profit; o.units += x.units; } });
+  Object.keys(cur).forEach(pid => {
+    if (noAds.has(pid)) return; const o = cur[pid], p = PBY[pid]; if (!p || o.units < 20 || safeDiv(o.net, o.rev) < 0.2) return;
+    const s = stockOf(p), pr = o.units / 30, cov = pr > 0 ? s.stock / pr : 0; if (cov < 15) return;
+    out.push({ k: 'test', x: { p }, gain: 0, title: 'Testar ADS', text: `${p.name}: ${int(o.units)} un. em 30 dias, margem de ${pc(safeDiv(o.net, o.rev))} e estoque para ~${int(cov)} dias, sem anúncio patrocinado. Vale um teste pequeno, com ACOS-alvo abaixo de ${pc(safeDiv(o.net, o.rev) * ADS_BUF)}.` });
+  });
+  const ord = { pause: 0, down: 1, up: 2, stock: 3, watch: 4, test: 5 };
+  return out.sort((a, b) => (ord[a.k] - ord[b.k]) || (b.gain - a.gain));
+}
+function vAds() {
+  if (!hasAds()) return `<section class="card"><header><h3>${ico('pie')}Consultor de ADS</h3></header><div class="body"><p class="hint" style="margin:0">Ainda não há custo de publicidade. Conecte o Mercado Livre em Planilha › Mercado Livre (ADS) ou importe a fatura, e este painel passa a analisar o seu ADS.</p></div></section>`;
+  // o ADS de hoje só entra amanhã: o período termina no último dia com custo, para não diluir a média
+  const r0 = range(), lastAd = ADS.reduce((m, a) => (a.cost > 0 && a.day > m ? a.day : m), ''), r = [r0[0], lastAd && lastAd < r0[1] ? lastAd : r0[1]], u = S.ui, cur = E.filter(x => inR(x, r)), A = withAds(agg(cur), adsAgg(r)), AD = adsAgg(r), st = adsStudy(r), adv = adsAdvice(st);
+  const days = st.days, cpd = AD.cost / days;
+  // margem e equilíbrio geral (média ponderada pelas vendas por ADS de cada produto)
+  const wA = sum(st.list, x => x.amt), be = wA > 0 ? sum(st.list, x => (x.margin > 0 ? x.margin : 0) * x.amt) / wA : safeDiv(A.net, A.rev);
+  const acos = AD.acos, ratio = acos != null && be > 0 ? acos / be : null, lucroConsumido = A.net > 0 ? AD.cost / A.net : null;
+  const adsRev = sum(cur.filter(x => x.ads && !x.refunded && !x.ign), x => x.rev), dep = safeDiv(adsRev, A.rev);
+  // última quinzena × anterior (ritmo recente)
+  const e = r[1], k14 = [dadd(e, -13), e], p14 = [dadd(e, -27), dadd(e, -14)], a14 = adsAgg(k14), b14 = adsAgg(p14);
+  // veredito
+  let tone = 'good', head;
+  if (ratio == null) { tone = 'warn'; head = 'Ainda não dá para julgar: faltam vendas atribuídas aos anúncios no período.'; }
+  else if (ratio > 1) { tone = 'bad'; head = `O ADS está acima do equilíbrio: ACOS ${pc(acos)} contra ${pc(be)}. Em média, cada venda por anúncio perde dinheiro.`; }
+  else if (ratio > 0.75) { tone = 'warn'; head = `O ADS dá lucro, mas com pouca folga: ACOS ${pc(acos)} usa ${pc(ratio)} da margem (equilíbrio ${pc(be)}).`; }
+  else head = `O ADS está saudável: ACOS ${pc(acos)} contra equilíbrio de ${pc(be)}. Cada R$ 1,00 de ADS devolve R$ ${nf2.format(AD.roas || 0)} em vendas e sobra margem para investir mais, desde que o estoque acompanhe.`;
+  const sub = `No período (${dbry(r[0])} a ${dbry(r[1])}; o ADS de hoje só entra amanhã) o ADS consumiu ${pc(lucroConsumido)} do lucro antes dos anúncios; o lucro líquido no seu bolso, depois do ADS, foi de ${brl(A.final)}. Cerca de ${pc(dep)} do faturamento vem de venda feita por publicidade.`;
+  // semanas (todo o histórico, últimas 12)
+  const wk = {}, kw = d => dadd(d, -((dparse(d).getDay() + 6) % 7));
+  ADS.forEach(a => { const k = kw(a.day), o = wk[k] = wk[k] || { c: 0, a: 0, u: 0, rev: 0, net: 0 }; o.c += a.cost; o.a += a.damt + a.iamt; o.u += a.dun + a.iun; });
+  E.forEach(x => { if (x.refunded || x.ign) return; const k = kw(x.day); if (wk[k]) { wk[k].rev += x.rev; wk[k].net += x.profit; } });
+  const weeks = Object.keys(wk).sort().slice(-12);
+  charts.ads2 = w => barsChart(w, weeks.map(k => { const o = wk[k]; return { a: o.a, b: 0, c: o.c, lab: dbr(k), tip: ['Semana de ' + dbry(k), 'Vendas por ADS: ' + brl(o.a), 'Gasto com ADS: ' + brl(-o.c), 'ACOS: ' + (o.a > 0 ? pc(o.c / o.a) : '—'), 'Lucro final: ' + brl(o.net - o.c)] }; }), { h: 190 });
+  // simulador
+  const defX = Math.max(5, Math.round(cpd * 0.3 / 5) * 5), defM = Math.max(1, Math.round(Math.min((acos || 0.1) * 1.8, be * ADS_BUF) * 100));
+  const X = u.adsX != null && u.adsX !== '' ? +u.adsX : defX, M = u.adsM != null && u.adsM !== '' ? +u.adsM : defM;
+  const avgPrice = safeDiv(A.rev, A.units), sAdd = M > 0 ? X / (M / 100) : 0, netB = sAdd * be, simNet = netB - X, simUn = avgPrice > 0 ? sAdd / avgPrice : 0;
+  const totUn = sum(st.list, x => x.pace), totStock = sum(st.list, x => x.stock), covNow = totUn > 0 ? totStock / totUn : null, covAfter = totUn + simUn > 0 ? totStock / (totUn + simUn) : null;
+  const R = { pause: ['bad', 'x'], down: ['bad', 'warn'], watch: ['warn', 'warn'], up: ['', 'trend'], stock: ['warn', 'box'], test: ['', 'bolt'] };
+  const rec = adv.map(a => `<div class="rz-rec ${R[a.k][0]}">${ico(R[a.k][1] === 'x' ? 'warn' : R[a.k][1], 18)}<div><b>${a.title}</b><br>${esc(a.text)}</div></div>`).join('');
+  const totGain = sum(adv.filter(a => a.k === 'up' || a.k === 'down' || a.k === 'pause'), a => a.gain);
+  const rowsT = st.list.map(x => {
+    const chip = x.ratio == null ? '<span class="chip">sem venda por ADS</span>' : x.ratio > 1 ? '<span class="chip bad">acima do equilíbrio</span>' : x.ratio > 0.75 ? '<span class="chip warn">pouca folga</span>' : '<span class="chip good">folga</span>';
+    return `<tr><td><b>${esc(x.p ? x.p.name : 'Sem produto')}</b>${x.alloc > 0.5 ? `<div class="hint">inclui ${brl(x.alloc)} de custo rateado (anúncio já apagado no ML)</div>` : ''}</td><td class="r neg">${brl(-x.cost)}</td><td class="r">${brl(x.amt)}</td><td class="r">${int(x.clicks)}</td><td class="r">${x.cpc == null ? '—' : brl(x.cpc)}</td><td class="r">${x.conv == null ? '—' : pc(x.conv)}</td><td class="r"><b>${pc(x.acos)}</b></td><td class="r">${pc(x.be)}</td><td class="r">${chip}</td><td class="r">${brl(x.net)}</td><td class="r ${x.final < 0 ? 'neg' : 'pos'}"><b>${brl(x.final)}</b></td><td class="r">${x.cover == null ? '—' : int(x.cover) + ' d'}</td></tr>`;
+  }).join('');
+  return `<div class="stack">
+  <section class="card"><header><h3>${ico('pie')}Diagnóstico geral</h3><span class="hint">${dbry(r[0])} a ${dbry(r[1])}</span></header><div class="body stack">
+    <div class="rz-rec ${tone === 'good' ? '' : tone}">${ico(tone === 'good' ? 'check' : 'warn', 20)}<div><b>${head}</b><br>${sub}</div></div>
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div><small>Gasto com ADS</small><b class="num neg">${brl(-AD.cost)}</b><small>${brl(cpd)} por dia</small></div>
+      <div><small>Vendas que vieram do ADS</small><b class="num">${brl(AD.amt)}</b><small>${int(AD.un)} un. · ${int(AD.clicks)} cliques</small></div>
+      <div><small title="Custo de ADS ÷ vendas atribuídas">ACOS atual</small><b class="num">${pc(acos)}</b><small>ROAS ${AD.roas == null ? '—' : nf2.format(AD.roas) + 'x'}</small></div>
+      <div><small title="Margem de lucro antes do ADS nas vendas dos anúncios: acima disso o ADS dá prejuízo">ACOS de equilíbrio</small><b class="num">${pc(be)}</b><small>${ratio == null ? '' : 'usa ' + pc(ratio) + ' da folga'}</small></div>
+      <div><small>Lucro antes do ADS</small><b class="num">${brl(A.net)}</b></div>
+      <div><small>Lucro líquido no bolso (− ADS)</small><b class="num ${A.final < 0 ? 'neg' : 'pos'}">${brl(A.final)}</b><small>TACOS ${pc(A.tacos)}</small></div>
+    </div>
+    <p class="hint" style="margin:0">Últimos 14 dias: ADS ${brl(a14.cost)} · ACOS ${pc(a14.acos)} · vendas por ADS ${brl(a14.amt)}. Quinzena anterior: ADS ${brl(b14.cost)} · ACOS ${pc(b14.acos)} · vendas por ADS ${brl(b14.amt)}.</p>
+  </div></section>
+  <section class="card"><header><h3>${ico('bolt')}O que eu faria agora</h3><span class="hint">${adv.length ? adv.length + ' recomendação(ões)' : ''}${totGain > 0 ? ' · impacto estimado de ' + brl(totGain) + '/mês no lucro líquido' : ''}</span></header><div class="body stack">
+    ${rec || '<p class="hint" style="margin:0">Nenhuma recomendação forte para o período: o ADS está estável. Amplie o período para ver mais dados.</p>'}
+    <p class="hint" style="margin:0">Estimativas, não garantias: o dinheiro extra de ADS costuma render menos que o já investido. Mude uma coisa por vez, espere uma semana inteira e compare o ACOS e o lucro líquido. As ações (ACOS-alvo e orçamento) são feitas no Mercado Livre, em Publicidade › Product Ads.</p>
+  </div></section>
+  <section class="card"><header><h3>${ico('calc')}Simulador: vale a pena gastar mais?</h3></header><div class="body stack">
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:end">
+      <label>ADS extra por dia (R$)<input type="number" min="0" step="5" value="${X}" data-bind="adsx" style="width:110px"></label>
+      <label title="Quanto cada R$ de vendas extras vai custar em ADS. O ACOS do dinheiro extra costuma ser maior que o atual.">ACOS do dinheiro extra (%)<input type="number" min="1" step="1" value="${M}" data-bind="adsm" style="width:110px"></label>
+      <span class="hint">Sugestão: ${defX} R$/dia a ${defM}%. Equilíbrio: ${nf2.format(be * 100)}%.</span>
+    </div>
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div><small>Vendas extras por dia</small><b class="num">${brl(sAdd)}</b><small>~${nf2.format(simUn)} un./dia</small></div>
+      <div><small>Lucro extra antes do ADS</small><b class="num">${brl(netB)}</b></div>
+      <div><small>Lucro líquido extra por dia</small><b class="num ${simNet < 0 ? 'neg' : 'pos'}">${brl(simNet)}</b></div>
+      <div><small>Em 30 dias</small><b class="num ${simNet < 0 ? 'neg' : 'pos'}">${brl(simNet * 30)}</b></div>
+      <div><small>Estoque (todos os produtos com ADS)</small><b class="num">${covNow == null ? '—' : int(covNow) + ' d'}${covAfter == null ? '' : ' → ' + int(covAfter) + ' d'}</b></div>
+    </div>
+    <p class="hint" style="margin:0">${M / 100 >= be ? 'Com esse ACOS o dinheiro extra perde dinheiro: ele passa do equilíbrio.' : 'Ganha enquanto o ACOS do dinheiro extra ficar abaixo de ' + pc(be) + '. Para ter folga, mire abaixo de ' + pc(be * ADS_BUF) + '.'}</p>
+  </div></section>
+  <section class="card"><header><h3>${ico('trend')}Evolução por semana</h3><span class="hint">últimas ${weeks.length} semanas</span></header><div class="body stack">
+    <div class="legend"><span><i style="background:var(--accent)"></i>Vendas atribuídas ao ADS</span><span><i style="background:var(--bad)"></i>Gasto com ADS</span></div>
+    <div class="chart" data-chart="ads2"></div>
+    <div class="tw"><table><thead><tr><th>Semana de</th><th class="r">ADS</th><th class="r">Vendas por ADS</th><th class="r">ACOS</th><th class="r">Faturamento</th><th class="r">TACOS</th><th class="r">Lucro antes</th><th class="r">Lucro no bolso</th></tr></thead><tbody>${weeks.slice().reverse().map(k => { const o = wk[k]; return `<tr><td>${dbry(k)}</td><td class="r neg">${brl(-o.c)}</td><td class="r">${brl(o.a)}</td><td class="r">${o.a > 0 ? pc(o.c / o.a) : '—'}</td><td class="r">${brl(o.rev)}</td><td class="r">${o.rev > 0 ? pc(o.c / o.rev) : '—'}</td><td class="r">${brl(o.net)}</td><td class="r ${o.net - o.c < 0 ? 'neg' : 'pos'}"><b>${brl(o.net - o.c)}</b></td></tr>`; }).join('')}</tbody></table></div>
+  </div></section>
+  <section class="card"><header><h3>${ico('tag')}Por produto</h3><span class="hint">${periodLabel()} · ACOS de equilíbrio = margem antes do ADS</span></header><div class="tw"><table><thead><tr><th>Produto</th><th class="r">ADS</th><th class="r">Vendas por ADS</th><th class="r">Cliques</th><th class="r">CPC</th><th class="r" title="Unidades por clique">Conversão</th><th class="r">ACOS</th><th class="r">Equilíbrio</th><th class="r">Situação</th><th class="r">Lucro antes</th><th class="r">Lucro no bolso</th><th class="r" title="Dias de estoque no ritmo dos últimos 7 dias">Estoque</th></tr></thead><tbody>${rowsT}</tbody></table></div>
+  ${st.orphan > 0.5 ? `<div class="body"><p class="hint" style="margin:0">${brl(st.orphan)} de ADS no período não tem anúncio nem venda por publicidade no dia para ratear; conta no total acima, mas não aparece em nenhum produto.</p></div>` : ''}</section>
+  </div>`;
+}

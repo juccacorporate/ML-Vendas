@@ -29,7 +29,7 @@ html = rep(html, "const top=S.products.map(", "const top=!S.products.length?null
 
 // 3) estrutura/eventos antigos -> novos
 [head, rest] = cut(html, '/* ====================== estrutura da página', '</script>');
-html = head + rd('sec-views.js') + '\n' + rd('sec-app.js') + '\n' + rest;
+html = head + rd('sec-views.js') + '\n' + rd('sec-ads.js') + '\n' + rd('sec-app.js') + '\n' + rest;
 
 // HTML/CSS extras
 html = rep(html, '<div class="tip" id="tip"></div>', '<div class="tip" id="tip"></div>\n<div id="modal"></div>\n<div class="toast" id="toast" hidden></div>');
