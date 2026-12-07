@@ -286,9 +286,9 @@ function channelPlan(p, sk, W, L, C, z) {
   const serF = daily(p.id, W, null, x => x.modo === 'Full'), serC = daily(p.id, W, null, x => x.modo !== 'Full');
   const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21, aFlex = S.cfg.alertFlex || 5, aFull = S.cfg.alertFull == null ? 5 : S.cfg.alertFull;
   const muF = mean(serF), sdF = stdev(serF), muC = mean(serC), sdC = stdev(serC);
-  // Gatilhos: Flex avisa quando faltam aFlex dias de estoque no ritmo do Flex; Full repõe a METADE do mês de venda do produto
-  // e avisa quando faltam aFull dias (no ritmo do Full) para o estoque do Full chegar a essa metade. Mês = saída total do produto (Full + Flex).
-  const lotF = Math.ceil((muF + muC) * 15), ssF = z * sdF * Math.sqrt(Lf), ropF = lotF + muF * aFull, targetF = muF * 30;
+  // Gatilhos: Flex avisa quando faltam aFlex dias de estoque no ritmo do Flex; Full repõe a METADE do mês de saída do próprio Full
+  // e avisa quando faltam aFull dias (no ritmo do Full) para o estoque do Full chegar a essa metade. Mês = 30 dias de saída do Full.
+  const lotF = Math.ceil(muF * 15), ssF = z * sdF * Math.sqrt(Lf), ropF = lotF + muF * aFull, targetF = muF * 30;
   const ssC = z * sdC * Math.sqrt(L), ropC = muC * aFlex, targetC = muC * (L + C) + ssC;
   const on = sk.usesFull;
   const needF = on && muF > 0 && sk.full <= ropF ? lotF : 0;
