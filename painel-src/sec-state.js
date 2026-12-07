@@ -3,7 +3,7 @@ const DEMO = RAW != null; // build de demonstração: dados de exemplo embutidos
 const CACHE_KEY = DEMO ? 'pml.demo.v2' : 'pml.cache.v2';
 const NUMF = ['units', 'rev', 'sur', 'inst', 'fee', 'shr', 'shf', 'disc', 'ref', 'tot', 'price', 'ads', 'clm', 'pack', 'manual', 'cancel', 'lossExtra'];
 const STRF = ['id', 'day', 'ts', 'st', 'sku', 'lid', 'title', 'uf', 'env', 'ship', 'lossReason', 'note'];
-const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0, flexCost: 0, leadFull: 10, coverFull: 21 });
+const defaultCfg = () => ({ tax: 4, lossShip: true, capital: 500, lead: 15, cover: 30, service: 95, win: 30, banned: [], ignoreL: [], pmodel: 0, flexCost: 0, leadFull: 10, coverFull: 21, alertFlex: 5, alertFull: 5 });
 // archived: 0 ativo · 1 arquivado por você · 2 arquivado automático (sem venda há mais de ARCH_DAYS dias) · 3 reativado por você
 const isArch = p => p.archived === 1 || p.archived === 2;
 let S = {
@@ -35,14 +35,14 @@ const moveToRow = m => ({ id: m.id, pid: m.pid, date: m.date, type: m.type, qty:
 function rowsToCfg(rows) {
   const c = defaultCfg();
   rows.forEach(({ key, value }) => {
-    if (['tax', 'capital', 'lead', 'cover', 'service', 'win', 'pmodel', 'flexCost', 'leadFull', 'coverFull'].includes(key)) c[key] = numv(value, c[key]);
+    if (['tax', 'capital', 'lead', 'cover', 'service', 'win', 'pmodel', 'flexCost', 'leadFull', 'coverFull', 'alertFlex', 'alertFull'].includes(key)) c[key] = numv(value, c[key]);
     else if (key === 'ignoreL') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.ignoreL = a.map(String); } catch (e) { /* ignora */ } }
     else if (key === 'lossShip') c.lossShip = !(String(value) === '0' || String(value) === 'false');
     else if (key === 'banned') { try { const a = JSON.parse(value); if (Array.isArray(a)) c.banned = a.map(String); } catch (e) { /* ignora */ } }
   });
   return c;
 }
-const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0, flexCost: c.flexCost || 0, leadFull: c.leadFull || 10, coverFull: c.coverFull || 21 });
+const cfgToKv = c => ({ tax: c.tax, capital: c.capital, lead: c.lead, cover: c.cover, service: c.service, win: c.win, lossShip: c.lossShip ? 1 : 0, banned: JSON.stringify(c.banned), ignoreL: JSON.stringify(c.ignoreL || []), pmodel: c.pmodel || 0, flexCost: c.flexCost || 0, leadFull: c.leadFull || 10, coverFull: c.coverFull || 21, alertFlex: c.alertFlex || 5, alertFull: c.alertFull || 5 });
 
 /* ---------- cache local: só na demonstração ----------
    Na versão publicada, vendas/produtos/movimentos NUNCA ficam guardados no navegador: toda abertura lê a planilha,
