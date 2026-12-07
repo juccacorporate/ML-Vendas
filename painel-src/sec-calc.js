@@ -108,7 +108,19 @@ function compute() {
   PBY = {}; LBY = {}; S.products.forEach(p => { PBY[p.id] = p; p.listings.forEach(l => { LBY[l] = p; }); });
   const tax = S.cfg.tax, banned = S.cfg.banned.map(norm).filter(Boolean);
   const anchor = S.lines.reduce((m, l) => (l.day > m ? l.day : m), TODAY);
-  E = S.lines.filter(l => !banned.length || !banned.some(b => norm(l.title + ' ' + l.lid).includes(b))).map(l => {
+  /* Venda recém-exportada: o ML ainda não calculou tarifa e frete (fee 0, frete 0 e Total = receita + bônus). Sem isso o lucro sai inflado.
+     Estima com a mediana das vendas já fechadas do mesmo produto e do mesmo envio; a linha guardada não muda (reimportar depois corrige). */
+  const refQ = {}, med = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const pendOf = l => !l.cancel && !l.manual && l.rev > 0 && l.fee === 0 && l.shf === 0 && l.tot >= l.rev - 0.005 && !REFUND_RE.test(norm(l.st)) && ddiff(anchor, l.day) <= 3;
+  S.lines.forEach(l => { if (l.fee > 0 && !l.cancel && l.rev > 0 && l.units > 0) { const pp = LBY[l.lid || NOLISTING]; const k = (pp ? pp.id : l.lid) + '|' + modeOf(l); (refQ[k] = refQ[k] || []).push({ d: l.day, f: l.fee / l.rev, s: l.shf / l.units }); } });
+  const estOf = l => {
+    const pp = LBY[l.lid || NOLISTING], k = (pp ? pp.id : l.lid) + '|' + modeOf(l), r = (refQ[k] || []).filter(x => ddiff(l.day, x.d) >= 0 && ddiff(l.day, x.d) <= 45).slice(-40);
+    if (r.length < 3) return null;
+    const fee = r2(l.rev * med(r.map(x => x.f))), shf = r2(l.units * med(r.map(x => x.s)));
+    return { ...l, fee, shf, tot: r2(l.tot - fee - shf), est: 1 };
+  };
+  E = S.lines.filter(l => !banned.length || !banned.some(b => norm(l.title + ' ' + l.lid).includes(b))).map(l0 => {
+    const l = (pendOf(l0) && estOf(l0)) || l0;
     const p = LBY[l.lid || NOLISTING] || null;
     const cost = p ? p.cost : 0;
     const st = norm(l.st);
