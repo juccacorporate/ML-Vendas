@@ -651,7 +651,7 @@ function adsSync_(full) {
 
 // grava o dia inteiro: o que veio entra/atualiza e o que sumiu daquele dia vira custo zero (nunca apaga linha).
 // Linhas da fatura (camp 'fatura', importadas no painel) só são zeradas quando a API trouxe dados reais desse dia;
-// se a API veio vazia, a fatura continua valendo.
+// se a API veio vazia, a fatura continua valendo. Linhas 'ajuste' (diferença para a fatura, lançada pelo painel) nunca são zeradas pela API.
 function adsSave_(day, rows) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(28000)) throw new Error('A planilha ficou ocupada durante a sincronia de ADS. Tente de novo.');
@@ -659,7 +659,7 @@ function adsSave_(day, rows) {
     var have = {}, hadApi = rows.length > 0;
     rows.forEach(function (r) { have[r.id] = 1; });
     readTable_('Ads').forEach(function (o) {
-      if (String(o.day) === day && !have[String(o.id)] && Number(o.cost) !== 0 && (hadApi || String(o.camp) !== 'fatura')) {
+      if (String(o.day) === day && !have[String(o.id)] && Number(o.cost) !== 0 && String(o.camp) !== 'ajuste' && (hadApi || String(o.camp) !== 'fatura')) {
         rows.push({ id: String(o.id), cost: 0, clicks: 0, prints: 0, damt: 0, iamt: 0, dun: 0, iun: 0 });
       }
     });
