@@ -1,16 +1,29 @@
 ---
 name: atualizar-vendas
-description: Atualiza o Painel ML de uma vez com tudo que vem do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza tudo", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "atualiza o ADS", "atualiza as liberações / entrada de dinheiro", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os três downloads e as três importações, nesta ordem: (1) Excel de vendas da Central de vendedores, (2) relatório de Liberações do Mercado Pago (dinheiro já na conta) e (3) ADS: sincronizar a API de Publicidade pelo painel e, em seguida, importar as faturas "Faturamento do Mercado Livre" dos últimos 90 dias para fechar o custo de cada dia no centavo. Depois lê o estoque do Full, concilia Full × vendas e entrega um relatório único.
+description: Atualiza o Painel ML de uma vez com tudo que vem do Mercado Livre e do Mercado Pago. Use quando o usuário pedir "atualiza o software", "atualiza tudo", "atualiza a planilha de vendas", "me atualiza os dados de venda", "levanta as vendas", "atualiza as vendas", "atualiza o ADS", "atualiza as liberações / entrada de dinheiro", "sincroniza as vendas do ML" ou parecido. Faz SEMPRE os três downloads e as três importações, nesta ordem: (1) Excel de vendas da Central de vendedores, (2) relatório de Liberações do Mercado Pago (dinheiro já na conta) e (3) ADS: sincronizar a API de Publicidade pelo painel e, em seguida, importar só as faturas que cobrem os dias ainda não fechados para fechar o custo de cada dia no centavo. Tudo é INCREMENTAL: baixa apenas os dias que o painel ainda não tem (nunca a base inteira). Depois lê o estoque do Full, concilia Full × vendas e entrega um relatório único.
 ---
 
 # Atualizar o Painel ML: vendas, entrada de dinheiro e ADS
 
 O pedido do usuário ("atualiza o software", "atualiza a planilha de vendas") já autoriza baixar os relatórios e importá-los no painel. **Quem alimenta a planilha é você, pela automação: nada de pedir ao usuário para baixar ou subir arquivo.** Peça confirmação só se algo fugir disso.
 
-**Ordem fixa (os três downloads sempre acontecem, mesmo que o usuário cite só um deles):**
+## Regra de ouro: INCREMENTAL (só os dias que faltam)
+**Nunca baixe a base inteira nem 60/90 dias "por garantia".** O usuário já tem o histórico no painel; baixe só o que falta, com uma pequena sobreposição para pegar mudança de status. Só refaça um período maior se o usuário pedir ("refazer tudo", "reimportar de X a Y").
+
+**Passo 0 (antes de qualquer download): descobrir o que o painel já tem.** Abra `https://ml-vendas-ten.vercel.app/painel/`, espere carregar (selo "Salvo na planilha") e rode no `javascript_tool`:
+`(()=>{const mx=a=>a.reduce((m,x)=>x>m?x:m,'');return {hoje:TODAY, ultimaVenda:mx(S.lines.map(l=>l.day)), ultimaLiberacao:mx(Object.values(S.recv).filter(v=>typeof v==='string')), ultimoDiaFatura:mx(ADS.filter(a=>a.camp==='fatura'||a.camp==='ajuste').map(a=>a.day)), ultimoDiaApi:mx(ADS.filter(a=>adsIsApi(a)).map(a=>a.day))}})()`
+Daí saem as datas de início de cada download:
+- **Vendas:** de `ultimaVenda − 2 dias` até hoje (a sobreposição de 2 dias atualiza status de vendas recentes: enviada, entregue, cancelada). Mínimo 29/06/2026.
+- **Liberações:** de `ultimaLiberacao − 3 dias` até hoje (nunca menos que hoje − 60 dias; o relatório não inclui as últimas ~4 h).
+- **Faturas:** só as que cobrem dias depois de `ultimoDiaFatura − 1`: normalmente só a fatura **aberta** (do mês corrente). Se esse dia cair antes do último fechamento (dia 15), baixe também a fatura anterior. Nada de 4 faturas.
+- **ADS pela API:** "Sincronizar ADS agora" já é incremental (rebusca os 3 últimos dias). Nunca use "Buscar 90 dias de novo" nesta rotina.
+- **Full:** é só a leitura de hoje.
+Se um desses períodos já estiver em dia (por exemplo, a última venda é de hoje), diga isso e pule o download correspondente.
+
+**Ordem fixa (todos os passos rodam, mesmo que o usuário cite só um deles; cada um baixa só o que falta):**
 1. Excel de vendas (Mercado Livre) → importar no painel (passos 1 a 8 abaixo).
 2. Relatório de Liberações (Mercado Pago) → importar em Recebimentos (seção "Liberações").
-3. ADS: "Sincronizar ADS agora" (API, custo por anúncio) e depois importar as faturas dos últimos 90 dias em "Custo de publicidade (ADS)", que lança o ajuste para o total de cada dia bater com a fatura (seções "ADS pela API" e "ADS pela fatura").
+3. ADS: "Sincronizar ADS agora" (API, custo por anúncio) e depois importar só as faturas dos dias que faltam (Passo 0) em "Custo de publicidade (ADS)", que lança o ajuste para o total de cada dia bater com a fatura (seções "ADS pela API" e "ADS pela fatura").
 4. Estoque do Full (Mercado Livre) → conciliar (seção "Estoque do Full").
 5. Relatório final único, em português (seção "Relatório final").
 Para ganhar tempo, dispare a geração do relatório de Liberações (leva 1 a 3 min) logo depois de pedir o Excel de vendas e baixe as faturas enquanto espera; importe cada um quando ficar pronto, mas **sempre importe as vendas primeiro**: as liberações ligam pelo ID do envio gravado na venda e o ADS é repartido entre as vendas por publicidade de cada dia.
@@ -25,9 +38,9 @@ Todas as importações são seguras para repetir: vendas e liberações só acre
 
 ## Passo a passo
 1. **Carregue as ferramentas** do Chrome numa única ToolSearch: `tabs_context_mcp, tabs_create_mcp, navigate, computer, find, read_page, get_page_text, javascript_tool, file_upload, browser_batch, tabs_close_mcp`. Chame `tabs_context_mcp` com `createIfEmpty: true`.
-2. **Abra a lista de vendas.** O período vai na URL, de 29/06/2026 (início da operação) até hoje (`AAAA-MM-DD`):
-   `https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=&subFilters=&search=&limit=50&offset=0&startPeriod=WITH_DATE_CLOSED_CUSTOM&toCurrent=<HOJE>&fromCurrent=2026-06-29`
-   Anote o total de vendas mostrado na tela, por exemplo "2.474 vendas".
+2. **Abra a lista de vendas.** O período vai na URL, de `<DESDE>` (última venda do painel − 2 dias, do Passo 0) até hoje (`AAAA-MM-DD`):
+   `https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=&subFilters=&search=&limit=50&offset=0&startPeriod=WITH_DATE_CLOSED_CUSTOM&toCurrent=<HOJE>&fromCurrent=<DESDE>`
+   Anote o total de vendas mostrado na tela, por exemplo "40 vendas" (só desse período).
 3. **Peça o Excel.** Use `find` para achar o botão "Baixar arquivo Excel de vendas" e clique nele. O ML gera o arquivo em segundo plano e mostra o quadro "Processo em andamento" no canto inferior direito.
 4. **Espere o arquivo ficar pronto**, em geral uns 2 minutos para cerca de 2.500 vendas:
    - Faça `browser_batch` com várias esperas de 10 s e um `zoom` no canto inferior direito.
@@ -53,7 +66,7 @@ Todas as importações são seguras para repetir: vendas e liberações só acre
 ## Liberações do Mercado Pago (dinheiro já na conta): SEMPRE, depois de importar as vendas
 Casa cada venda com o dinheiro liberado e a marca como recebida (lucro realizado). Faça em toda atualização, mesmo que o usuário só diga "atualiza as vendas".
 1. No Chrome abra `https://www.mercadopago.com.br/balance/reports/release/statements` (Relatórios › Liberações; a conta já está logada no Chrome do usuário, como no ML). A lista mostra os relatórios já gerados com botão **Baixar**.
-   - **Quais períodos (decisão do usuário):** só os **últimos 60 dias**; o que é mais antigo já foi recebido e a regra dos 30 dias conclui sozinha. Gere um relatório de (hoje − 60 dias) até hoje (máximo 90 dias por relatório; não inclui as últimas ~4 h). Importar de novo é seguro (aditivo). Se já existir na lista um relatório gerado hoje que cobre os 60 dias, reaproveite-o.
+   - **Quais períodos (decisão do usuário):** só o que falta: de `ultimaLiberacao − 3 dias` (Passo 0) até hoje, sem nunca passar de 60 dias para trás (máximo 90 por relatório; não inclui as últimas ~4 h). Importar de novo é seguro (aditivo). Se já existir na lista um relatório gerado hoje que cobre esse período, reaproveite-o.
    - **Gerar:** **Novo relatório › Uma vez › Período personalizado**; no calendário, clique no dia inicial e depois no final (volte/avance de mês pelas setas; o layout sobe quando some o aviso de erro, então tire um screenshot antes de clicar); **Salvar período**; formato **XLSX**; **Gerar relatório**. Status "Em preparação"; recarregue a página a cada ~30 s até aparecer **Baixar**.
    - **Baixar:** clique em **Baixar** da linha certa; o arquivo cai em Downloads como `reserve-release-<conta>-manual-AAAA-MM-DD-HHMMSS.xlsx`.
 2. Copie o .xlsx baixado (`reserve-release-...xlsx`) para a raiz do repo como `lib-tmp.xlsx` (gitignored) e suba em `#importar` › "Recebimentos" (input "Arraste o relatório de Liberações"). Apague a cópia no fim.
@@ -67,7 +80,7 @@ O app do ML está conectado (07/12/2026). Em `#planilha`, card "Mercado Livre: c
 ## ADS pela fatura: SEMPRE, depois de sincronizar a API (fecha o custo de cada dia no centavo)
 A tarifa de Product Ads entra na fatura no dia SEGUINTE ao consumo (API do dia D = fatura do dia D+1); o painel já converte isso. Nos dias que a API cobre (hoje ~2,5 meses para trás), o custo por anúncio da API é mantido e entra uma linha "ajuste" (sem produto) com a diferença para a fatura. Nos dias sem dados da API, o painel reparte o custo da fatura entre os anúncios com venda por publicidade.
 O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads (cancelamentos subtraem).
-1. **Quais faturas:** a fatura fecha no dia **15** de cada mês e cobre do dia 16 do mês anterior ao dia 15. Baixe as que cobrem os **últimos 90 dias**: a fatura **aberta** (do mês corrente) e as **três anteriores** (4 arquivos, contíguos; importe do mais antigo para o mais novo). Se a do mês ainda não fechou, ela traz os dias até ontem e é atualizada depois: reimportar resolve.
+1. **Quais faturas (incremental):** a fatura fecha no dia **15** de cada mês e cobre do dia 16 do mês anterior ao dia 15. Baixe só as que cobrem dias depois de `ultimoDiaFatura − 1` (Passo 0): em geral **só a fatura aberta** (do mês corrente). Se o último dia fechado for anterior ao último fechamento (dia 15), baixe também a anterior (do mais antigo para o mais novo). Se a do mês ainda não fechou, ela traz os dias até ontem e é atualizada depois: reimportar resolve. Não baixe faturas de meses já fechados no painel.
 2. **Abrir:** `https://vendedores.mercadolivre.com.br/billing/detail/AAAAMMDD?fromSummary=true`, com AAAAMMDD = data de fechamento (dia 15 do mês da fatura; ex.: `20261215` = fatura de dezembro, dias 16/11 a 15/12). Se a URL não abrir, vá por Faturamento › Minhas faturas e clique na fatura.
 3. **Baixar:** aba **Relatórios** → botão **Baixar** ao lado de "Faturamento do Mercado Livre". Cai em Downloads como `Relatorio_Faturamento_MercadoLivre_<Mes>AAAA.xlsx` (só o mais novo de cada mês interessa).
 4. **Importar:** copie cada arquivo para a raiz do repo como `fat-tmp-1.xlsx`, `fat-tmp-2.xlsx`… (gitignored). Em `#importar`, card **"Custo de publicidade (ADS)"**, faça `file_upload` no input "Arraste o relatório Faturamento do Mercado Livre" (`#f4`), **um arquivo por vez**. A página redesenha após cada importação: faça `find` de novo antes do próximo upload.
