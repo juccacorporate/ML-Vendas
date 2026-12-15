@@ -267,14 +267,34 @@ function moveFx(m) {
 }
 const fullFromOf = pid => S.moves.reduce((m, x) => (x.pid === pid && isFullMove(x.type) && (!m || x.date < m) ? x.date : m), '');
 const soldViaFull = (x, ff) => !!ff && x.modo === 'Full' && x.day >= ff;
+/* FLEX (casa) = o número que o usuário digita na caixinha. Depois da contagem, só as vendas que não saem do Full descontam,
+   uma a uma, e o saldo nunca fica abaixo de zero (venda sem saldo não gera negativo). Nenhum outro movimento mexe na casa.
+   A contagem vale a partir do momento em que foi digitada (o id do movimento guarda o horário), então vendas do mesmo dia
+   anteriores à contagem não descontam de novo. Antes da primeira contagem vale o estoque inicial do cadastro. */
+const COUNT_RE = /contagem do flex \(casa\):\s*(-?\d+)/i;
+const flexCountOf = m => { if (m.type !== 'ajuste') return null; const r = COUNT_RE.exec(m.note || ''); return r ? Math.max(0, +r[1]) : null; };
+function moveStamp(m) {
+  const t = parseInt(String(m.id || '').slice(1, 9), 36), d = new Date(t);
+  if (t > 1.6e12 && t < 4e12) { const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); if (k === m.date) return k + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  return m.date + ' 23:59';
+}
+function casaLedger(p, ff) {
+  const ev = [];
+  S.moves.forEach(m => { if (m.pid !== p.id) return; const c = flexCountOf(m); if (c != null) ev.push({ k: moveStamp(m), set: c, mid: m.id, date: m.date }); });
+  E.forEach(x => { if (x.pid === p.id && !x.refunded && !soldViaFull(x, ff)) ev.push({ k: x.day + ' ' + (x.ts || '12:00'), out: x.units, date: x.day }); });
+  ev.sort((a, b) => a.k.localeCompare(b.k) || (a.set != null ? -1 : 1));
+  let bal = Math.max(0, +p.stock || 0);
+  ev.forEach(e => { if (e.set != null) bal = e.set; else bal = Math.max(0, bal - e.out); e.bal = bal; });
+  return { bal, ev };
+}
 function stockOf(p) {
   const L = E.filter(x => x.pid === p.id && !x.refunded);
   const mv = S.moves.filter(m => m.pid === p.id), ff = fullFromOf(p.id);
   const soldF = sum(L.filter(x => soldViaFull(x, ff)), x => x.units), sold = sum(L, x => x.units), soldC = sold - soldF;
-  let dC = 0, dF = 0; mv.forEach(m => { const f = moveFx(m); dC += f[0]; dF += f[1]; });
+  let dF = 0; mv.forEach(m => { dF += moveFx(m)[1]; });
   const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), boughtFull = sum(mv.filter(m => m.type === 'full_compra'), m => m.qty);
   const adj = sum(mv.filter(m => !isFullMove(m.type) && m.type !== 'compra'), m => m.qty);
-  const casa = p.stock + dC - soldC, full = dF - soldF, stock = casa + full;
+  const casa = casaLedger(p, ff).bal, full = dF - soldF, stock = casa + full;
   const a = E.anchor, last = dadd(a, -13), u14 = sum(L.filter(x => x.day >= last), x => x.units) / 14;
   const buys = mv.filter(m => m.type === 'compra' || m.type === 'full_compra');
   const lastBuy = buys.reduce((m, c) => (c.date > m ? c.date : m), ''), since = sum(L.filter(x => !lastBuy || x.day >= lastBuy), x => x.units);
@@ -284,15 +304,31 @@ function stockOf(p) {
 }
 // razão do ledger (kardex): saldo dia a dia, em total e por local
 function kardex(p) {
-  const ff = fullFromOf(p.id), rows = [{ date: '', type: 'base', desc: 'Estoque inicial cadastrado' + (ff ? ' (casa)' : ''), dC: p.stock, dF: 0 }];
-  S.moves.filter(m => m.pid === p.id).forEach(m => { const f = moveFx(m); rows.push({ date: m.date, type: m.type, desc: (MOVE_TYPES[m.type] || m.type) + (m.type === 'full_envio' || m.type === 'full_retorno' ? ' · ' + int(m.qty) + ' un.' : '') + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : ''), dC: f[0], dF: f[1], mid: m.id }); });
-  const byC = {}, byF = {};
-  E.filter(x => x.pid === p.id && !x.refunded).forEach(x => { const t = soldViaFull(x, ff) ? byF : byC; t[x.day] = (t[x.day] || 0) + x.units; });
-  Object.entries(byC).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: ff ? 'Vendas do dia (Flex, agência e outras)' : 'Vendas do dia', dC: -u, dF: 0 }));
-  Object.entries(byF).forEach(([d, u]) => rows.push({ date: d, type: 'venda', desc: 'Vendas do dia pelo Full', dC: 0, dF: -u }));
-  rows.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.type === 'base' ? -1 : 0));
-  let bc = 0, bf = 0; rows.forEach(r => { bc += r.dC; bf += r.dF; r.balC = bc; r.balF = bf; r.bal = bc + bf; const n = r.dC + r.dF; r.qin = n > 0 ? n : 0; r.qout = n < 0 ? -n : 0; });
-  return rows;
+  // Flex (casa) segue a mesma regra do casaLedger: a contagem digitada define o saldo, vendas não-Full descontam, nunca abaixo de zero.
+  const ff = fullFromOf(p.id), base = Math.max(0, +p.stock || 0), rows = [{ k: '', date: '', type: 'base', desc: 'Estoque inicial cadastrado' + (ff ? ' (Flex)' : ''), dC: 0, dF: 0 }];
+  S.moves.filter(m => m.pid === p.id).forEach(m => {
+    const c = flexCountOf(m), f = moveFx(m), noFlex = c == null && f[0] !== 0;
+    rows.push({ k: moveStamp(m), date: m.date, type: m.type, set: c, dC: 0, dF: f[1], mid: m.id,
+      desc: c != null ? 'Contagem do Flex: ' + int(c) + ' un.' : (MOVE_TYPES[m.type] || m.type) + (m.type === 'full_envio' || m.type === 'full_retorno' ? ' · ' + int(m.qty) + ' un.' : '') + (m.note ? ' · ' + m.note : '') + (m.cost ? ' · ' + brl(m.cost) + '/un.' : '') + (noFlex ? ' (não muda o Flex)' : '') });
+  });
+  const byF = {};
+  E.filter(x => x.pid === p.id && !x.refunded).forEach(x => {
+    if (soldViaFull(x, ff)) byF[x.day] = (byF[x.day] || 0) + x.units;
+    else rows.push({ k: x.day + ' ' + (x.ts || '12:00'), date: x.day, type: 'venda', desc: ff ? 'Vendas do dia (Flex, agência e outras)' : 'Vendas do dia', out: x.units, dC: 0, dF: 0 });
+  });
+  Object.entries(byF).forEach(([d, u]) => rows.push({ k: d + ' 23:59:59', date: d, type: 'venda', desc: 'Vendas do dia pelo Full', dC: 0, dF: -u }));
+  rows.sort((a, b) => a.k.localeCompare(b.k) || (a.set != null ? -1 : b.set != null ? 1 : 0));
+  let bc = 0, bf = 0;
+  rows.forEach(r => {
+    const prev = bc;
+    if (r.type === 'base') bc = base; else if (r.set != null) bc = r.set; else if (r.out) bc = Math.max(0, bc - r.out);
+    r.dC = bc - prev; bf += r.dF; r.balC = bc; r.balF = bf; r.bal = bc + bf;
+  });
+  // vendas do Flex do mesmo dia (sem contagem no meio) viram uma linha só no razão
+  const res = [];
+  rows.forEach(r => { const o = res[res.length - 1]; if (r.out && o && o.out && o.date === r.date) { o.out += r.out; o.dC += r.dC; o.balC = r.balC; o.balF = r.balF; o.bal = r.bal; } else res.push(r); });
+  res.forEach(r => { const n = r.dC + r.dF; r.qin = n > 0 ? n : 0; r.qout = n < 0 ? -n : 0; });
+  return res;
 }
 
 /* ====================== estatística de saídas e reposição ====================== */
