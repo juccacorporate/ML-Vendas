@@ -23,6 +23,22 @@ function listingTitles() {
   for (const l of S.lines) { const k = l.lid || NOLISTING; if (!m[k] || l.day >= m[k].day) m[k] = { t: l.title, day: l.day }; }
   return m;
 }
+// anúncio novo que é variação (cor, tamanho) de um produto já com custo: herda custo e parâmetros de reposição.
+// Variação = título começa igual (5+ palavras), a mesma regra do smartName. Sem isso a venda entra com CMV 0 e lucro inflado.
+function inheritCost(p, title, LT) {
+  const wn = String(title || '').replace(/\s+/g, ' ').trim().split(' ').map(norm);
+  let best = null, bi = 4;
+  S.products.forEach(q => {
+    if (!(q.cost > 0)) return;
+    q.listings.forEach(l => {
+      if (!LT[l]) return;
+      const on = String(LT[l].t || '').replace(/\s+/g, ' ').trim().split(' ').map(norm);
+      let i = 0; while (i < on.length && i < wn.length && on[i] === wn[i]) i++;
+      if (i > bi) { bi = i; best = q; }
+    });
+  });
+  if (best) Object.assign(p, { cost: best.cost, min: best.min, every: best.every, lead: best.lead, cover: best.cover });
+}
 function ensureProducts() { return asAuto(ensureProducts0); }
 function ensureProducts0() {
   if (!canWrite()) return false;
@@ -33,7 +49,7 @@ function ensureProducts0() {
     const tn = titleNorm(LT[lid].t);
     let p = tn && byT[tn];
     // id derivado do anúncio: se duas telas cadastrarem o mesmo anúncio ao mesmo tempo, a planilha recusa o segundo (sem duplicar)
-    if (!p) { p = Object.assign(newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))), { id: 'p-' + String(lid).toLowerCase().replace(/[^a-z0-9]/g, '') }); if (S.products.some(q => q.id === p.id)) p.id = uid(); S.products.push(p); if (tn) byT[tn] = p; }
+    if (!p) { p = Object.assign(newProduct(smartName(LT[lid].t, Object.values(LT).map(x => x.t))), { id: 'p-' + String(lid).toLowerCase().replace(/[^a-z0-9]/g, '') }); if (S.products.some(q => q.id === p.id)) p.id = uid(); inheritCost(p, LT[lid].t, LT); S.products.push(p); if (tn) byT[tn] = p; }
     p.listings.push(lid); byL[lid] = p; touched.add(p);
   }
   touched.forEach(pushProduct);
