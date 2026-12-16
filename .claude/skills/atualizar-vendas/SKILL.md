@@ -105,7 +105,7 @@ O relatório "Faturamento do Mercado Livre" traz a tarifa diária de Product Ads
    - Ao **ativar** o Full hoje, o painel desconta de novo as vendas Full de hoje, que o ML já descontou. Por isso confira `stockOf(p).full` depois e, se não bater com o ML, grave um segundo `full_ajuste` com a diferença (nota "acerto: vendas Full de hoje já descontadas pelo ML").
    - Espere o selo "Salvo na planilha".
    - **Conciliação** (antes de gravar): para cada produto anote `esperado = stockOf(p).full` (painel, já descontadas as vendas Full importadas) e `ML`. Diferença 0 = tudo certo, não grave nada.
-     - Diferença **positiva grande** (ex.: +100): provavelmente uma remessa da casa chegou ao Full. Pergunte ao usuário. Se foi envio da casa, grave `full_envio` (tira da casa e põe no Full) em vez de `full_ajuste`.
+     - Diferença **positiva grande** (ex.: +100): provavelmente uma remessa da casa chegou ao Full. Pergunte ao usuário. **Nunca grave `full_envio` para isso**: a casa (Flex) só baixa pelas vendas Flex e pela contagem que o usuário digita. Remessa da casa para o Full entra como `full_ajuste` (só aumenta o Full, não mexe na casa), com nota explicando. Confira depois que a casa não mudou.
      - Diferença pequena (±1 a 3): devolução, extravio ou venda de hoje feita depois do Excel. Grave `full_ajuste` com a nota.
 5. Reporte uma tabela produto × vendas Full no período × Full esperado (painel) × Full no ML × diferença × dias de duração (`statsAll().list[i].ch.dlF`).
    - O "Depósito: N un." da lista de anúncios é o estoque **declarado** para Flex. Não grave sozinho: o Flex físico o usuário digita na caixinha.
