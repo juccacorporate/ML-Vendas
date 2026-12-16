@@ -135,6 +135,11 @@ td{border-bottom-color:transparent}
 .rz-rhythm small,.rz-proj small{font-size:11px;color:var(--fg-3)}
 .rz-rhythm b,.rz-proj b{font-size:19px;font-variant-numeric:tabular-nums}
 .rz-rhythm span{font-size:11px;color:var(--fg-3)}
+.rz-chan{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.rz-chan>div{display:flex;flex-direction:column;background:var(--row-b);border-radius:10px;padding:7px 9px}
+.rz-chan small{font-size:11px;color:var(--fg-3)}
+.rz-chan b{font-size:17px;font-variant-numeric:tabular-nums}
+.rz-chan span{font-size:11px;color:var(--fg-3)}
 .rz-rhythm .rz-spark{background:none;padding:0;align-items:flex-end}
 .rz-stock{display:flex;flex-direction:column;gap:6px;font-size:13px}
 .rz-rec{margin-top:auto;display:flex;gap:10px;align-items:flex-start;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.45;background:var(--good-bg)}

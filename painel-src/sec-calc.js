@@ -18,6 +18,9 @@ const NOLISTING = '(sem anúncio)';
 const ARCH_DAYS = 20;
 const newProduct = name => ({ id: uid(), key: '', name, cost: 0, stock: 0, min: 5, every: 0, lead: 0, cover: 0, listings: [], archived: 0 });
 const realListing = lid => !!lid && lid !== NOLISTING && lid !== '(manual)';
+// canais por produto (Controle de estoque): produto sem Flex ou sem Full não tem saldo nem aviso de reposição nesse canal
+const hasFlex = p => !(S.cfg.noFlex || []).includes(p.id);
+const hasFull = p => !(S.cfg.noFull || []).includes(p.id);
 function listingTitles() {
   const m = {};
   for (const l of S.lines) { const k = l.lid || NOLISTING; if (!m[k] || l.day >= m[k].day) m[k] = { t: l.title, day: l.day }; }
@@ -294,12 +297,12 @@ function stockOf(p) {
   let dF = 0; mv.forEach(m => { dF += moveFx(m)[1]; });
   const bought = sum(mv.filter(m => m.type === 'compra'), m => m.qty), boughtFull = sum(mv.filter(m => m.type === 'full_compra'), m => m.qty);
   const adj = sum(mv.filter(m => !isFullMove(m.type) && m.type !== 'compra'), m => m.qty);
-  const casa = casaLedger(p, ff).bal, full = dF - soldF, stock = casa + full;
+  const offFlex = !hasFlex(p), offFull = !hasFull(p), casa = offFlex ? 0 : casaLedger(p, ff).bal, full = offFull ? 0 : dF - soldF, stock = casa + full;
   const a = E.anchor, last = dadd(a, -13), u14 = sum(L.filter(x => x.day >= last), x => x.units) / 14;
   const buys = mv.filter(m => m.type === 'compra' || m.type === 'full_compra');
   const lastBuy = buys.reduce((m, c) => (c.date > m ? c.date : m), ''), since = sum(L.filter(x => !lastBuy || x.day >= lastBuy), x => x.units);
   const lastCost = buys.length ? buys.slice().sort((x, y) => y.date.localeCompare(x.date))[0].cost : 0;
-  return { sold, soldF, soldC, bought, boughtFull, adj, stock, casa, full, usesFull: !!ff, fullFrom: ff, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv,
+  return { sold, soldF, soldC, bought, boughtFull, adj, stock, casa, full, usesFull: !!ff && !offFull, offFlex, offFull, fullFrom: ff, u14, cover: u14 > 0 && stock > 0 ? stock / u14 : null, since, lastBuy, buys, mv,
     value: Math.max(0, stock) * p.cost, valueFull: Math.max(0, full) * p.cost, valueCasa: Math.max(0, casa) * p.cost, lastCost };
 }
 // razão do ledger (kardex): saldo dia a dia, em total e por local
@@ -344,8 +347,8 @@ function daily(pid, days, endKey, pick) {
 /* Plano por canal (Full × casa). Full: ponto de envio = venda/dia do Full × prazo até o Full receber + folga; alvo = cobrir o prazo + dias de cobertura do Full.
    Casa: o que sobra depois de mandar ao Full precisa cobrir as vendas Flex/agência durante o prazo do fornecedor.
    Compra ao fornecedor = alvo da casa + alvo do Full no horizonte (prazo + cobertura) − tudo que já existe (casa + Full). */
-const FULL_LABEL = { ruptura: ['Full sem estoque', 'bad'], comprar: ['Enviar ao Full', 'bad'], planejar: ['Planejar envio', 'warn'], ok: ['Full ok', 'good'], semgiro: ['Sem giro no Full', ''] };
-const CASA_LABEL = { ruptura: ['Flex sem estoque', 'bad'], comprar: ['Comprar p/ Flex', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Flex ok', 'good'], semgiro: ['Sem giro no Flex', ''] };
+const FULL_LABEL = { off: ['Full desligado', ''], ruptura: ['Full sem estoque', 'bad'], comprar: ['Enviar ao Full', 'bad'], planejar: ['Planejar envio', 'warn'], ok: ['Full ok', 'good'], semgiro: ['Sem giro no Full', ''] };
+const CASA_LABEL = { off: ['Flex desligado', ''], ruptura: ['Flex sem estoque', 'bad'], comprar: ['Comprar p/ Flex', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Flex ok', 'good'], semgiro: ['Sem giro no Flex', ''] };
 function channelPlan(p, sk, W, L, C, z) {
   const serF = daily(p.id, W, null, x => x.modo === 'Full'), serC = daily(p.id, W, null, x => x.modo !== 'Full');
   const Lf = S.cfg.leadFull || 10, Cf = S.cfg.coverFull || 21, aFlex = S.cfg.alertFlex || 5, aFull = S.cfg.alertFull == null ? 5 : S.cfg.alertFull;
@@ -353,18 +356,19 @@ function channelPlan(p, sk, W, L, C, z) {
   // Gatilhos: Flex avisa quando faltam aFlex dias de estoque no ritmo do Flex; Full repõe a METADE do mês de saída do próprio Full
   // e avisa quando faltam aFull dias (no ritmo do Full) para o estoque do Full chegar a essa metade. Mês = 30 dias de saída do Full.
   const lotF = Math.ceil(muF * 15), ssF = z * sdF * Math.sqrt(Lf), ropF = lotF + muF * aFull, targetF = muF * 30;
-  const ssC = z * sdC * Math.sqrt(L), ropC = muC * aFlex, targetC = muC * (L + C) + ssC;
+  const offC = !!sk.offFlex; // Flex desligado neste produto: sem ponto de pedido nem compra para a casa
+  const ssC = offC ? 0 : z * sdC * Math.sqrt(L), ropC = offC ? 0 : muC * aFlex, targetC = offC ? 0 : muC * (L + C) + ssC;
   const on = sk.usesFull;
   const needF = on && muF > 0 && sk.full <= ropF ? lotF : 0;
-  const sendMax = Math.max(0, Math.floor(sk.casa - Math.ceil(muC * Lf))); // não deixa o Flex sem produto enquanto o envio viaja
+  const sendMax = offC ? 0 : Math.max(0, Math.floor(sk.casa - Math.ceil(muC * Lf))); // não deixa o Flex sem produto enquanto o envio viaja
   const send = Math.min(needF, sendMax), casaAfter = sk.casa - send;
   const horizon = muF * (L + C) + ssF;
   const buy = on ? Math.max(0, Math.ceil(targetC + horizon - sk.casa - sk.full)) : 0;
-  const buyFull = Math.min(buy, Math.max(0, needF - send)), buyCasa = buy - buyFull;
-  const dlF = muF > 0 ? Math.max(0, sk.full) / muF : null, dlC = muC > 0 ? Math.max(0, casaAfter) / muC : null;
-  let stF = 'ok'; if (muF <= 0) stF = 'semgiro'; else if (sk.full <= 0) stF = 'ruptura'; else if (sk.full <= ropF) stF = 'comprar';
-  let stC = 'ok'; if (muC <= 0) stC = 'semgiro'; else if (casaAfter <= 0) stC = 'ruptura'; else if (casaAfter <= ropC) stC = 'comprar';
-  return { on, Lf, Cf, aFlex, aFull, lotF, muF, sdF, muC, sdC, ssF, ssC, ropF, ropC, targetF, targetC, needF, send, sendMax, buy, buyFull, buyCasa, dlF, dlC, stF, stC, casaAfter };
+  const buyFull = offC ? buy : Math.min(buy, Math.max(0, needF - send)), buyCasa = buy - buyFull;
+  const dlF = muF > 0 ? Math.max(0, sk.full) / muF : null, dlC = !offC && muC > 0 ? Math.max(0, casaAfter) / muC : null;
+  let stF = on ? 'ok' : 'off'; if (!on) { /* Full desligado ou não usado */ } else if (muF <= 0) stF = 'semgiro'; else if (sk.full <= 0) stF = 'ruptura'; else if (sk.full <= ropF) stF = 'comprar';
+  let stC = offC ? 'off' : 'ok'; if (offC) { /* Flex desligado */ } else if (muC <= 0) stC = 'semgiro'; else if (casaAfter <= 0) stC = 'ruptura'; else if (casaAfter <= ropC) stC = 'comprar';
+  return { on, offC, Lf, Cf, aFlex, aFull, lotF, muF, sdF, muC, sdC, ssF, ssC, ropF, ropC, targetF, targetC, needF, send, sendMax, buy, buyFull, buyCasa, dlF, dlC, stF, stC, casaAfter };
 }
 let _stc = null;
 function statsAll() { return _stc || (_stc = statsCompute()); }
@@ -382,15 +386,16 @@ function statsCompute() {
     let sugg = mu > 0 ? Math.max(0, Math.ceil(target - sk.stock)) : 0;
     const ch = channelPlan(p, sk, W, L, C, z);
     const rop = ch.on ? ch.ropC + ch.ropF : mu * ch.aFlex; // sem Full: avisa quando faltam N dias de estoque
-    if (ch.on) sugg = ch.buy; // com Full ativo, a compra é a soma das necessidades da casa e do Full
+    if (ch.on) sugg = ch.buy; else if (ch.offC) sugg = 0; // com Full ativo, a compra é a soma das necessidades da casa e do Full
     if (sugg > 0 && p.every > 0) sugg = Math.ceil(sugg / p.every) * p.every;
     const profit = sum(E.filter(x => x.pid === p.id && x.day > dadd(E.anchor, -W)), x => x.profit);
     const weeks = Math.min(8, Math.floor(span / 7)); const wk = [];
     for (let i = 0; i < weeks; i++) wk.push(sum(daily(p.id, 7, dadd(E.anchor, -7 * i)), x => x));
     const cvw = wk.length >= 3 && mean(wk) > 0 ? stdev(wk) / mean(wk) : null;
     let status = 'ok';
-    if (mu <= 0) status = 'semgiro';
-    else if (ch.on) status = [ch.stF, ch.stC].filter(s => s !== 'semgiro').sort((a, b) => URG[a] - URG[b])[0] || 'ok';
+    if (ch.offC && !ch.on) status = 'off'; // sem Flex e sem Full: não há o que repor
+    else if (mu <= 0) status = 'semgiro';
+    else if (ch.on) status = [ch.stF, ch.stC].filter(s => s !== 'semgiro' && s !== 'off').sort((a, b) => URG[a] - URG[b])[0] || 'ok';
     else if (sk.stock <= 0) status = 'ruptura';
     else if (sk.stock <= rop) status = 'comprar';
     return { p, ch, ser, W, mu, sd, mu7: mean(ser.slice(-7)), t14, p14, trend, sk, L, C, ss, rop, daysLeft, out: daysLeft != null ? dadd(E.anchor, Math.floor(daysLeft)) : null, target, sugg, cost: sugg * p.cost, profit, wk, cvw, status, wkd: weekdayProfile(p.id) };
@@ -407,8 +412,8 @@ function weekdayProfile(pid) {
   ser.forEach((u, i) => { const d = dparse(dadd(E.anchor, -(days - 1 - i))).getDay(); tot[d] += u; cnt[d]++; });
   return tot.map((t, i) => (cnt[i] ? t / cnt[i] : 0));
 }
-const STAT_LABEL = { ruptura: ['Sem estoque', 'bad'], comprar: ['Comprar agora', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Estoque ok', 'good'], semgiro: ['Sem giro no período', ''] };
-const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4 };
+const STAT_LABEL = { off: ['Sem reposição', ''], ruptura: ['Sem estoque', 'bad'], comprar: ['Comprar agora', 'bad'], planejar: ['Planejar compra', 'warn'], ok: ['Estoque ok', 'good'], semgiro: ['Sem giro no período', ''] };
+const URG = { ruptura: 0, comprar: 1, planejar: 2, ok: 3, semgiro: 4, off: 5 };
 
 /* ====================== caixa e patrimônio (do painel original) ====================== */
 function caixa() {
