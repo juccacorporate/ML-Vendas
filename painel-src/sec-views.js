@@ -32,6 +32,23 @@ function extraCards(A) {
     <div class="card kpi"><div class="l">${ico('box')}Reposição de estoque</div><div class="v num ${urgent.length ? 'neg' : ''}">${urgent.length}</div><div class="s"><span>${urgent.length ? urgent.slice(0, 2).map(x => esc(x.p.name)).join(', ') + (urgent.length > 2 ? '…' : '') : 'nenhum produto precisa de compra agora'} · <a class="link" href="#estatistica">ver estatística</a></span></div></div>
   </div>`;
 }
+// Frete e bônus de envio no período escolhido: quanto o ML repassou por entrega, quanto é do entregador (Flex) e quanto fica com você (Agência/Full)
+function bonusCard(A) {
+  const r = range(), cur = E.filter(x => inR(x, r) && !x.ign && !x.refunded);
+  const fx = cur.filter(x => x.modo === 'Flex' && x.flexRec > 0.005), fxRec = sum(fx, x => x.flexRec), fxPay = sum(fx, x => x.flexPay);
+  const fxIn = sum(fx.filter(x => x.isRecv), x => x.flexRec), fxOut = fxRec - fxIn;
+  const ot = cur.filter(x => x.modo !== 'Flex' && x.disc > 0.005), ag = ot.filter(x => x.modo !== 'Full'), fu = ot.filter(x => x.modo === 'Full');
+  const agV = sum(ag, x => x.disc), fuV = sum(fu, x => x.disc), tot = fxRec + agV + fuV, devo = fxPay + A.tax;
+  return `<section class="card"><header><h3>${ico('cash')}Frete e bônus de envio (entra na conta)</h3><span class="hint">vendas do período escolhido · sem canceladas e devolvidas</span><a class="link" href="#vendas">ver vendas</a></header><div class="body stack">
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div><small title="Frete que o Mercado Livre repassa nas vendas Flex. É do entregador, não é lucro.">Bônus Flex recebido</small><b class="num">${brl(fxRec)}</b><small>${int(fx.length)} vendas · liberado ${brl(fxIn)} · a liberar ${brl(fxOut)}</small></div>
+      <div><small title="Frete Flex que você repassa a quem entrega (usa o custo real do envio Flex, se estiver preenchido).">A pagar ao entregador (Flex)</small><b class="num neg">${brl(fxPay)}</b><small>${S.cfg.flexCost > 0 ? 'custo real ' + brl(S.cfg.flexCost) + ' por entrega' : 'igual ao bônus recebido'}</small></div>
+      <div><small title="Desconto ou estorno de frete nas vendas por Correios, pontos de envio e coleta. Já está dentro do total da venda: nada a pagar.">Agência e coleta (fica com você)</small><b class="num">${brl(agV)}</b><small>${int(ag.length)} vendas · já no total da venda</small></div>
+      <div><small title="Desconto de tarifa nas vendas Full. Já está dentro do total da venda: nada a pagar.">Full (fica com você)</small><b class="num">${brl(fuV)}</b><small>${int(fu.length)} vendas · já no total da venda</small></div>
+      <div><small>Total de bônus e descontos de envio</small><b class="num">${brl(tot)}</b><small>Flex + Agência + Full</small></div>
+      <div><small title="O que entrou e precisa sair depois: frete Flex ao entregador e impostos sobre o faturamento do período.">A repassar depois</small><b class="num neg">${brl(devo)}</b><small>frete Flex ${brl(fxPay)} + impostos ${brl(A.tax)}</small></div>
+    </div></div></section>`;
+}
 // publicidade (Product Ads) = tema em acompanhamento: gasto, vendas atribuídas, ACOS/TACOS, lucro final, gráfico por dia e produtos que mais gastam
 function adsCard(A, P, AD, showD) {
   if (!hasAds()) return `<section class="card"><header><h3>${ico('trend')}Publicidade (ADS) · em acompanhamento</h3><a class="link" href="#importar">importar a fatura</a></header><div class="body"><p class="hint" style="margin:0">Ainda sem custo de publicidade. Importe o relatório "Faturamento do Mercado Livre" na tela Importe do Mercado Livre (card Custo de publicidade) e o ADS passa a descontar do lucro por dia, por anúncio e por produto.</p></div></section>`;
