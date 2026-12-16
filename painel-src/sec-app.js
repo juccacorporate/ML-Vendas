@@ -553,6 +553,7 @@ document.addEventListener('change', e => {
       const q = Math.round(+v), diff = q - stockOf(p).casa;
       if (diff) { const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pid: p.id, date: TODAY, type: 'ajuste', qty: diff, cost: 0, note: 'contagem do Flex (casa): ' + q + ' un.' }; S.moves.push(m); pushMove(m); }
     } break;
+    case 'pflexon': case 'pfullon': if (p) { const k = b === 'pflexon' ? 'noFlex' : 'noFull', set = new Set(S.cfg[k] || []); if (t.checked) set.delete(p.id); else set.add(p.id); S.cfg[k] = [...set]; pushCfg(); } break;
     case 'pmin': if (p) { p.min = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'pevery': if (p) { p.every = Math.max(0, +v || 0); pushProduct(p); } break;
     case 'plead': if (p) { p.lead = Math.max(0, +v || 0); pushProduct(p); } break;
