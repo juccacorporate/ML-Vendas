@@ -490,7 +490,7 @@ const chipStatus=x=>x.bucket==='ign'?'<span class="chip" title="Sem produto no C
   :`<span class="chip acc" title="Libera em ${dbry(x.rel)}">libera ${dbr(x.rel)} · ${x.left}d</span>`+(x.est?'<span class="chip" title="O Mercado Livre ainda não calculou a tarifa e o frete desta venda. Estimado pela mediana das vendas do mesmo produto e envio; atualiza sozinho na próxima importação do Excel.">tarifa estimada</span>':'');
 function memo(x){
   const L=[`Receita de produtos  ${brl(x.rev)}`,`(−) Tarifa de venda ML  ${brl(-x.fee)}`,`(−) Tarifas de envio  ${brl(-x.shf)}`,`(+) Receita de envio  ${brl(x.shr)}`,`(±) Outros (acréscimo, descontos, estornos)  ${brl(x.outros)}`,...(x.bonus?[`(+) Bônus de frete Flex pago pelo ML  ${brl(x.bonus)}`]:[]),`= A receber do ML (Total)  ${brl(x.tot)}`];
-  if(x.flexPay)L.push(`(−) Frete Flex a pagar (bônus do ML repassado)  ${brl(-x.flexPay)}`,`= Fica para você  ${brl(x.liq)}`);
+  if(x.flexPay)L.push(`(−) Frete Flex a pagar (frete recebido do ML repassado)  ${brl(-x.flexPay)}`,`= Fica para você  ${brl(x.liq)}`);
   if(x.refunded)L.push(x.profit<0?`Cancelada/devolvida: perda ${brl(x.loss)}`:`Cancelada/devolvida: resultado ${brl(x.profit)} (Total do ML)`);
   else L.push(`(−) CMV (${x.units} × ${brl(x.cost)})  ${brl(-x.cmv)}`,`(−) Imposto ${nf2.format(S.tax)}%  ${brl(-x.tax)}`,`= Lucro  ${brl(x.profit)}`);
   return L.join('\n');
@@ -504,7 +504,7 @@ function salesTable(arr,o={}){
     ${o.noProd?`<td><span class="mono">${x.id}</span></td><td>${modeChip(x)}</td>`:`<td class="prodc"><div class="ptitle" title="${esc(x.pname)}">${esc(x.title||x.pname)}</div><div class="psub">${modeChip(x)}<span class="mono">${x.id}</span></div></td>`}
     <td class="r">${x.units}</td>
     <td class="r">${brl(x.rev)}</td><td class="r neg">${x.fee?brl(-x.fee):'—'}</td>
-    <td class="r ${x.shp-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}${x.flexPay?` · Flex: bônus do ML ${brl(x.bonus)} recebido e ${brl(x.flexPay)} a pagar a quem entrega (não é lucro)`:''}">${x.shp||x.shr?brl(-(x.shp-x.shr)):'—'}</td>
+    <td class="r ${x.shp-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}${x.flexPay?` · Flex: frete de ${brl(x.flexRec)} recebido do ML e ${brl(x.flexPay)} a pagar a quem entrega (não é lucro)`:''}">${x.shp||x.shr?brl(-(x.shp-x.shr)):'—'}</td>
     <td class="r ${x.outros<0?'neg':''}">${Math.abs(x.outros)>.004?brl(x.outros):'—'}</td>
     <td class="r">${x.refunded?'—':brl(x.cmv)}${x.noCost&&!x.refunded?' <span class="chip warn" title="Produto sem custo cadastrado: o lucro desta venda está inflado">s/ custo</span>':''}</td>
     <td class="r">${x.refunded?'—':brl(x.tax)}</td>
