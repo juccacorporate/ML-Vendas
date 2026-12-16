@@ -113,6 +113,9 @@ tfoot td{font-weight:620;border-bottom:0;background:var(--surface-2)}
 .trunc{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 table.sales th,table.sales td{padding-left:7px;padding-right:7px}
 table.sales .trunc{max-width:190px}
+table.sales .prodc{min-width:280px;max-width:560px}
+table.sales .ptitle{white-space:normal;line-height:1.3;overflow-wrap:anywhere}
+table.sales .psub{display:flex;gap:6px;align-items:center;margin-top:3px}
 table.sales .mono{font-size:11px}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--fg-2)}
 tr.loss td{background:var(--bad-bg)}
@@ -498,9 +501,7 @@ function salesTable(arr,o={}){
   const a=agg(arr);
   const rows=shown.map(x=>`<tr class="${x.refunded?'loss':''}">
     <td class="num" style="white-space:nowrap">${dbr(x.day)} <span class="hint">${esc(x.ts||'')}</span></td>
-    <td><span class="mono">${x.id}</span></td>
-    ${o.noProd?'':`<td><div class="trunc" title="${esc(x.title)}">${esc(x.pname)}</div></td>`}
-    <td>${modeChip(x)}</td>
+    ${o.noProd?`<td><span class="mono">${x.id}</span></td><td>${modeChip(x)}</td>`:`<td class="prodc"><div class="ptitle" title="${esc(x.pname)}">${esc(x.title||x.pname)}</div><div class="psub">${modeChip(x)}<span class="mono">${x.id}</span></div></td>`}
     <td class="r">${x.units}</td>
     <td class="r">${brl(x.rev)}</td><td class="r neg">${x.fee?brl(-x.fee):'—'}</td>
     <td class="r ${x.shp-x.shr>0?'neg':''}" title="Tarifa de envio ${brl(x.shf)} · Receita de envio ${brl(x.shr)}${x.flexPay?` · Flex: bônus do ML ${brl(x.bonus)} recebido e ${brl(x.flexPay)} a pagar a quem entrega (não é lucro)`:''}">${x.shp||x.shr?brl(-(x.shp-x.shr)):'—'}</td>
@@ -513,9 +514,9 @@ function salesTable(arr,o={}){
     <td title="${x.refunded?'Cancelada':x.aged&&!x.manual?'Liberada pela regra de 30 dias':'Marcar como recebido'}">${x.refunded||x.ign?'':`<input type="checkbox" data-act="ok" data-id="${x.id}" ${x.bucket==='real'?'checked':''} ${x.aged&&!x.manual?'disabled':''}>`}</td>
   </tr>`).join('');
   const more=arr.length>shown.length?`<div class="body" style="text-align:center"><button class="btn" data-act="more" data-k="${key}">Mostrar todas as ${int(arr.length)} vendas</button></div>`:'';
-  return `<div class="tw"><table class="sales"><thead><tr><th>Data</th><th>Venda</th>${o.noProd?'':'<th>Produto</th>'}<th>Envio</th><th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r" title="Imposto de ${nf2.format(S.tax)}% sobre a receita">Imposto</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
+  return `<div class="tw"><table class="sales"><thead><tr><th>Data</th>${o.noProd?'<th>Venda</th><th>Envio</th>':'<th>Produto</th>'}<th class="r">Un.</th><th class="r">Receita</th><th class="r">Taxa ML</th><th class="r">Frete líq.</th><th class="r">Outros</th><th class="r">CMV</th><th class="r" title="Imposto de ${nf2.format(S.tax)}% sobre a receita">Imposto</th><th class="r">Lucro</th><th class="r">Margem/${S.ui.margin}</th><th>Situação</th><th>OK</th></tr></thead>
   <tbody>${rows}</tbody>
-  <tfoot><tr><td colspan="${o.noProd?3:4}" title="Os totais não somam as canceladas/devolvidas (só o resultado delas, no lucro)">${int(arr.length)} linhas${arr.some(x=>x.refunded)?' <span class="hint">(totais sem as canceladas)</span>':''}</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
+  <tfoot><tr><td colspan="${o.noProd?3:2}" title="Os totais não somam as canceladas/devolvidas (só o resultado delas, no lucro)">${int(arr.length)} linhas${arr.some(x=>x.refunded)?' <span class="hint">(totais sem as canceladas)</span>':''}</td><td class="r">${int(a.units)}</td><td class="r">${brl(a.rev)}</td><td class="r">${brl(-a.fee)}</td><td class="r">${brl(-a.ship)}</td><td class="r">${brl(a.outros)}</td><td class="r">${brl(a.cmv)}</td><td class="r">${brl(a.tax)}</td><td class="r">${brl(a.net)}</td><td class="r">${pc(S.ui.margin==='custo'?a.mc:a.mv)}</td><td colspan="2"></td></tr></tfoot></table></div>${more}`;
 }
 function delta(cur,prev){
   if(!prev||!isFinite(prev)||prev===0)return '';
