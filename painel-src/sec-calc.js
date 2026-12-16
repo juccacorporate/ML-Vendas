@@ -151,10 +151,13 @@ function compute() {
     const ign = !p;
     const cmv = refunded || ign ? 0 : r2(cost * l.units);
     const taxv = refunded || ign ? 0 : r2(l.rev * tax / 100);
-    // Flex: o "Descontos e bônus" é a ajuda de frete do ML, repassada a quem entrega -> é valor a pagar, não lucro
+    // Flex: o frete que o ML repassa ("Descontos e bônus" e/ou "Receita por envio" líquida da tarifa de envio, que é o frete pago pelo comprador
+    // em itens baratos) é da entrega, repassado a quem entrega -> é valor a pagar, não lucro
     const modo = modeOf(l);
     const bonus = !refunded && modo === 'Flex' && l.disc > 0 ? l.disc : 0;
-    const flexPay = bonus ? (S.cfg.flexCost > 0 ? S.cfg.flexCost : bonus) : 0;
+    const shipFlex = !refunded && modo === 'Flex' ? Math.max(0, r2(l.shr - l.shf)) : 0;
+    const flexRec = r2(bonus + shipFlex);
+    const flexPay = flexRec ? (S.cfg.flexCost > 0 ? S.cfg.flexCost : flexRec) : 0;
     const shp = r2(l.shf + flexPay - bonus);
     const liq = r2(l.tot - flexPay);
     const outros = r2(l.tot - (l.rev - l.fee + l.shr - l.shf) - bonus);
@@ -177,7 +180,7 @@ function compute() {
     const aged = ddiff(anchor, l.day) >= 30;
     const bucket = ign ? 'ign' : refunded ? 'perda' : (manual || aged) ? 'real' : 'prev';
     const left = Math.max(0, ddiff(rel, anchor));
-    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, recvAt: (typeof S.recv[l.id] === 'string' ? S.recv[l.id] : ''), isRecv: !!S.recv[l.id], aged, bucket, ign, modo, bonus, flexPay, shp, liq,
+    return { ...l, p, pid: p ? p.id : '', pname: p ? p.name : 'Sem produto', cost, cmv, tax: taxv, outros, refunded, risk, loss, profit, rel, left, okd: manual, recvAt: (typeof S.recv[l.id] === 'string' ? S.recv[l.id] : ''), isRecv: !!S.recv[l.id], aged, bucket, ign, modo, bonus, flexRec, flexPay, shp, liq,
       noCost: !p || p.cost <= 0, mc: cmv > 0 ? profit / cmv : null, mv: l.rev > 0 ? profit / l.rev : null };
   }).sort((a, b) => (b.day + (b.ts || '')).localeCompare(a.day + (a.ts || '')));
   E.anchor = anchor;
@@ -241,7 +244,7 @@ function withAds(a, ad) {
   return a;
 }
 const marg = x => (S.ui.margin === 'custo' ? x.mc : x.mv);
-const modeChip = x => `<span class="chip${x.modo === 'Flex' ? ' acc' : ''}" title="${esc(x.env || 'Venda registrada à mão')}${x.flexPay ? ' · bônus de frete ' + brl(x.bonus) + ' repassado a quem entrega' : ''}">${x.modo}</span>`;
+const modeChip = x => `<span class="chip${x.modo === 'Flex' ? ' acc' : ''}" title="${esc(x.env || 'Venda registrada à mão')}${x.flexPay ? ' · frete de ' + brl(x.flexRec) + ' repassado a quem entrega' : ''}">${x.modo}</span>`;
 // lucro por forma de envio (Full, Flex, Agência...)
 function modeTable(arr) {
   const g = {}; arr.filter(x => !x.ign).forEach(x => { (g[x.modo] = g[x.modo] || []).push(x); });
